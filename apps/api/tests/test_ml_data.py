@@ -70,7 +70,7 @@ def test_public_benchmark_manifest_detects_modified_labels(tmp_path):
 def test_model_heads_and_baseline_when_ml_dependencies_are_installed():
     torch = pytest.importorskip("torch")
     pytest.importorskip("mlflow")
-    from app.ml.train import MultiTaskNetwork, baseline
+    from app.ml.train import MultiTaskNetwork, baseline, interpretable_baseline
 
     outputs = MultiTaskNetwork()(torch.zeros(2, 6, 4))
     assert [tuple(item.shape) for item in outputs] == [(2,), (2, 3), (2,), (2, 3)]
@@ -78,3 +78,6 @@ def test_model_heads_and_baseline_when_ml_dependencies_are_installed():
     result = baseline(train, test)
     assert 0 <= result["completion"]["brier"] <= 1
     assert 0 <= result["ranking"]["ndcg_at_3"] <= 1
+    interpretable = interpretable_baseline(train, test)
+    assert 0 <= interpretable["completion"]["brier"] <= 1
+    assert 0 <= interpretable["ranking"]["ndcg_at_3"] <= 1

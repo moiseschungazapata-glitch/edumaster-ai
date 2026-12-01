@@ -1,0 +1,12 @@
+schema: enrollment-features-v1
+objective: completion_30d
+seed: 27
+epochs: 100
+min_train: 50
+min_holdout: 20
+network:
+  hidden_units: [24, 12]
+  dropout: 0.1
+  learning_rate: 0.002
+  weight_decay: 0.01
+  patience: 10

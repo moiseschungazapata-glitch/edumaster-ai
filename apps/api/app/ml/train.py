@@ -15,6 +15,8 @@ from sklearn.metrics import (
     average_precision_score, balanced_accuracy_score, brier_score_loss,
     confusion_matrix, f1_score, precision_score, recall_score, roc_auc_score,
 )
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
@@ -120,6 +122,20 @@ def baseline(train, test):
     })
 
 
+def interpretable_baseline(train, test, seed=27):
+    """Regularized logistic regressions fit only on training sequences."""
+    x_train = np.asarray([row["sequence"] for row in train], dtype=np.float32).reshape(len(train), -1)
+    x_test = np.asarray([row["sequence"] for row in test], dtype=np.float32).reshape(len(test), -1)
+    scaler = StandardScaler().fit(x_train)
+    predictions = {}
+    for name in LABELS:
+        model = LogisticRegression(max_iter=1000, random_state=seed)
+        model.fit(scaler.transform(x_train), [row["labels"][name] for row in train])
+        estimates = model.predict_proba(scaler.transform(x_test))
+        predictions[name] = estimates[:, 1] if name in ("completion", "risk") else estimates
+    return evaluate(test, predictions)
+
+
 def train_model(train, validation, test, seed, epochs):
     random.seed(seed)
     np.random.seed(seed)
@@ -207,7 +223,8 @@ def run(source, data_path, output, seed=27, epochs=40):
     else:
         raise ValueError("Unknown source")
     train, validation, test = (validate_oulad_examples(rows) if source == "oulad" else validate_examples(rows))
-    baseline_metrics = baseline(train, test)
+    prior_metrics = baseline(train, test)
+    baseline_metrics = interpretable_baseline(train, test, seed)
     model, scaler, history, metrics = train_model(train, validation, test, seed, epochs)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -234,7 +251,7 @@ def run(source, data_path, output, seed=27, epochs=40):
         "git_commit": commit, "seed": seed, "epochs_trained": len(history),
         "split": {"train": len(train), "validation": len(validation), "test": len(test),
                   "purged": len(rows) - len(train) - len(validation) - len(test)},
-        "baseline": baseline_metrics, "model": metrics, "comparison": comparison,
+        "baseline": baseline_metrics, "prior_baseline": prior_metrics, "model": metrics, "comparison": comparison,
     }
     (output / "evaluation.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     (output / "history.json").write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
@@ -242,7 +259,7 @@ def run(source, data_path, output, seed=27, epochs=40):
                   if source == "oulad" else
                   "Las etiquetas sintéticas no demuestran utilidad real, causalidad ni calibración en estudiantes." if source == "demo" else
                   "La evaluación offline no sustituye la revisión técnica, docente, de privacidad ni la validación en EduMaster.")
-    card = f"""# Model card: EduMaster multitarea\n\n- Estado: {result['status']}. Sin inferencia en producción.\n- Fuente: {result['source']}; versión dataset: {data_version}.\n- Atribución OULAD si aplica: Kuzilek, Hlosta y Zdrahal; DOI 10.24432/C5KK69; CC BY 4.0.\n- Esquema: {SCHEMA}; corte cronológico, separación con purga de etiquetas futuras.\n- Muestras: {result['split']}.\n- Arquitectura: GRU + capa densa/LayerNorm/Dropout; finalización, dominio ordinal, riesgo y ranking de tres opciones.\n- Baseline: prevalencias del entrenamiento, sin información del conjunto de prueba.\n- Evaluación: ver evaluation.json y history.json; métricas calculadas sobre el test temporal una sola vez.\n- Segmentos: {list(metrics['segments'])}. Los segmentos no son una auditoría de equidad completa.\n- Limitaciones: {limitation}\n- Uso prohibido: notas definitivas, sanciones, decisiones de acceso y recomendaciones personalizadas en producción.\n- Siguiente puerta: cohorte etiquetada, autorizada y suficiente de EduMaster; revisión técnica, docente, de privacidad y aprobación explícita antes de staging/shadow.\n- Rollback: no hay despliegue ni promoción automática; descartar candidate.pt y mantener las fases 1–4.\n"""
+    card = f"""# Model card: EduMaster multitarea\n\n- Estado: {result['status']}. Sin inferencia en producción.\n- Fuente: {result['source']}; versión dataset: {data_version}.\n- Atribución OULAD si aplica: Kuzilek, Hlosta y Zdrahal; DOI 10.24432/C5KK69; CC BY 4.0.\n- Esquema: {SCHEMA}; corte cronológico, separación con purga de etiquetas futuras.\n- Muestras: {result['split']}.\n- Arquitectura: GRU + capa densa/LayerNorm/Dropout; finalización, dominio ordinal, riesgo y ranking de tres opciones.\n- Baselines: regresion logistica ajustada solo con train y prevalencias como referencia adicional.\n- Evaluación: ver evaluation.json y history.json; métricas calculadas sobre el test temporal una sola vez.\n- Segmentos: {list(metrics['segments'])}. Los segmentos no son una auditoría de equidad completa.\n- Limitaciones: {limitation}\n- Uso prohibido: notas definitivas, sanciones, decisiones de acceso y recomendaciones personalizadas en producción.\n- Siguiente puerta: cohorte etiquetada, autorizada y suficiente de EduMaster; revisión técnica, docente, de privacidad y aprobación explícita antes de staging/shadow.\n- Rollback: no hay despliegue ni promoción automática; descartar candidate.pt y mantener las fases 1–4.\n"""
     (output / "model_card.md").write_text(card, encoding="utf-8")
     tracking_db = (output.parent / "mlruns" / "tracking.db").resolve()
     tracking_db.parent.mkdir(parents=True, exist_ok=True)
@@ -258,6 +275,8 @@ def run(source, data_path, output, seed=27, epochs=40):
         for key, value in _flatten("model", metrics):
             mlflow.log_metric(key, value)
         for key, value in _flatten("baseline", baseline_metrics):
+            mlflow.log_metric(key, value)
+        for key, value in _flatten("prior", prior_metrics):
             mlflow.log_metric(key, value)
         for entry in history:
             mlflow.log_metrics({"train_loss": entry["train_loss"], "val_loss": entry["val_loss"]}, step=entry["epoch"])
