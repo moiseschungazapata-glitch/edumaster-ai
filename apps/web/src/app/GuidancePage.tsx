@@ -80,14 +80,18 @@ export default function GuidancePage({ section, profile, onNavigate }: {
     <section className="panel academic-panel">
       <span className="panel-eyebrow">ORIENTACIÓN ACADÉMICA · {student ? 'ESTUDIANTE' : 'REVISIÓN DOCENTE'}</span>
       <h2>{section === 'tutor' ? 'Guía de aprendizaje' : student ? 'Tus sugerencias' : 'Sugerencias para revisar'}</h2>
-      <p>Fuente: reglas académicas y progreso guardado. El candidato neuronal OULAD se evaluó offline y no emite predicciones ni calificaciones para estudiantes de EduMaster.</p>
+      <p>La guía consulta tus matrículas, lecciones y evaluaciones reales. Las sugerencias de próximos cursos requieren revisión docente. El modelo neuronal externo aún no está autorizado para predecir resultados de estudiantes de EduMaster.</p>
       {student && section === 'recommendations' && <button className="primary-button" disabled={busy}
         onClick={() => void run(() => request('/recommendations/refresh', 'POST'))}>Buscar sugerencias</button>}
       {section === 'tutor' && student && <form className="guidance-question" onSubmit={ask}>
-        <label htmlFor="guidance-question">Pregunta por tus cursos o qué estudiar después</label>
+        <label htmlFor="guidance-question">Pregunta por tu progreso, evaluaciones o qué estudiar después</label>
         <div><input id="guidance-question" value={question} minLength={2} maxLength={500}
           onChange={e => setQuestion(e.target.value)} placeholder="¿Qué curso puedo seguir?" required/>
           <button className="primary-button" disabled={busy}>Consultar</button></div>
+        <div className="guidance-actions" aria-label="Preguntas de ejemplo">
+          {['¿Cuál es mi progreso?', '¿Qué evaluación tengo pendiente?', '¿Qué curso sigo?'].map(example =>
+            <button key={example} type="button" className="outline-button" onClick={() => setQuestion(example)}>{example}</button>)}
+        </div>
       </form>}
       {answer && section === 'tutor' && <div className="academic-message" role="status">
         <strong>Orientación basada en datos</strong><p>{answer.answer}</p><small>{answer.explanation}</small>

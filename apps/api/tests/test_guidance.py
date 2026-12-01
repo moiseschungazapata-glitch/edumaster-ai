@@ -56,7 +56,14 @@ def test_guidance_lifecycle_review_feedback_and_tenant_boundary():
                                json={"useful": True}).status_code == 409
             answer = client.post("/api/v1/guidance/tutor", json={"question": "¿Qué estudiar?"}).json()
             assert answer["model_version"] is None and answer["course_id"] is None
+            progress_answer = client.post("/api/v1/guidance/tutor", json={"question": "¿Cuál es mi progreso?"}).json()
+            assert progress_answer["course_id"] == str(course_id)
+            assert "0 de 1 lecciones" in progress_answer["answer"]
+            assert "predicción" in progress_answer["explanation"]
             current["id"] = outsider
+            other_progress = client.post("/api/v1/guidance/tutor", json={"question": "¿Cuál es mi progreso?"}).json()
+            assert other_progress["course_id"] is None
+            assert "No tienes cursos" in other_progress["answer"]
             assert client.get("/api/v1/guidance/recommendations").json()["recommendations"] == []
             assert client.post(f"/api/v1/guidance/recommendations/{item_id}/action",
                                json={"action": "accept"}).status_code == 404
@@ -93,6 +100,8 @@ def test_guidance_lifecycle_review_feedback_and_tenant_boundary():
             refreshed = client.post("/api/v1/guidance/recommendations/refresh").json()["recommendations"]
             pending = next(item for item in refreshed if item["kind"] == "review_assessment")
             assert pending["review_status"] == "pending" and "1 evaluación" in pending["evidence"]
+            assessment_answer = client.post("/api/v1/guidance/tutor", json={"question": "¿Qué evaluación tengo pendiente?"}).json()
+            assert "Prueba" in assessment_answer["answer"] and assessment_answer["course_id"] == str(course_id)
             current["id"] = teacher
             assert client.post(f"/api/v1/guidance/reviews/{pending['id']}",
                                json={"decision": "reject", "note": "Revisar en clase"}).json()["status"] == "discarded"

@@ -4,6 +4,7 @@ This module never loads an offline neural checkpoint or treats a suggestion as a
 """
 import json
 import uuid
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from importlib.resources import files
 
@@ -108,6 +109,47 @@ def _my_items(db: Session, profile: Profile):
         Recommendation.priority.desc(), Recommendation.created_at.desc())))
 
 
+def _student_course_context(db: Session, profile: Profile, question: str):
+    """Answer bounded academic questions using this student's enrolled courses only."""
+    normalized = lambda value: "".join(letter for letter in unicodedata.normalize("NFKD", value.casefold())
+                                   if not unicodedata.combining(letter))
+    text = normalized(question)
+    if not any(word in text for word in ("progreso", "avance", "leccion", "evaluacion", "pendiente")):
+        return None
+    rows = db.execute(select(Enrollment, Course).join(Course, Course.id == Enrollment.course_id).where(
+        Enrollment.student_id == profile.id, Course.institution_id == profile.institution_id,
+        Course.published.is_(True)).order_by(Course.title).limit(50)).all()
+    if not rows:
+        return {"answer": "No tienes cursos publicados con matrícula en tu institución todavía.",
+                "course_id": None, "explanation": "Se consultaron tus matrículas y cursos publicados."}
+    named = [(enrollment, course) for enrollment, course in rows if normalized(course.title) in text]
+    if not named and len(rows) > 1:
+        titles = ", ".join(f"«{course.title}»" for _, course in rows[:5])
+        return {"answer": f"Estás matriculado en {len(rows)} cursos. Indica el nombre de uno para ver sus lecciones o evaluaciones: {titles}.",
+                "course_id": None, "explanation": "Se consultaron únicamente tus matrículas en esta institución."}
+    enrollment, course = (named or rows)[0]
+    lessons = list(db.scalars(select(Lesson).where(Lesson.course_id == course.id).order_by(Lesson.position)))
+    completed = set(db.scalars(select(LessonProgress.lesson_id).where(
+        LessonProgress.enrollment_id == enrollment.id)).all())
+    activities = list(db.scalars(select(Activity).where(Activity.course_id == course.id).order_by(Activity.position)))
+    attempts = list(db.scalars(select(Attempt).where(Attempt.enrollment_id == enrollment.id,
+                                            Attempt.activity_id.in_([activity.id for activity in activities])))) if activities else []
+    passed = {activity.id for activity in activities if any(
+        attempt.activity_id == activity.id and attempt.score >= activity.passing_score for attempt in attempts)}
+    pending_lessons = [lesson for lesson in lessons if lesson.id not in completed]
+    pending_activities = [activity for activity in activities if activity.id not in passed]
+    parts = [f"En «{course.title}» completaste {len(lessons) - len(pending_lessons)} de {len(lessons)} lecciones "
+             f"y aprobaste {len(passed)} de {len(activities)} evaluaciones."]
+    if pending_lessons:
+        parts.append(f"Próxima lección pendiente: «{pending_lessons[0].title}».")
+    if pending_activities:
+        parts.append(f"Evaluación pendiente: «{pending_activities[0].title}».")
+    if not pending_lessons and not pending_activities:
+        parts.append("No hay lecciones ni evaluaciones pendientes en este curso.")
+    return {"answer": " ".join(parts), "course_id": course.id,
+            "explanation": "Datos actuales de tus lecciones, evaluaciones e intentos; no son una predicción ni una calificación nueva."}
+
+
 @router.post("/recommendations/refresh")
 def refresh(profile: Profile = Depends(get_current_profile), db: Session = Depends(get_db)):
     _student(profile)
@@ -120,9 +162,9 @@ def refresh(profile: Profile = Depends(get_current_profile), db: Session = Depen
         Enrollment.course_id.in_(course_ids), Enrollment.student_id == profile.id)))
     by_course = {entry.course_id: entry for entry in enrollments}
     enrollment_ids = [entry.id for entry in enrollments]
-    lessons = list(db.scalars(select(Lesson).where(Lesson.course_id.in_(course_ids))))
+    lessons = list(db.scalars(select(Lesson).where(Lesson.course_id.in_(course_ids)).order_by(Lesson.position)))
     progress = list(db.scalars(select(LessonProgress).where(LessonProgress.enrollment_id.in_(enrollment_ids))))
-    activities = list(db.scalars(select(Activity).where(Activity.course_id.in_(course_ids))))
+    activities = list(db.scalars(select(Activity).where(Activity.course_id.in_(course_ids)).order_by(Activity.position)))
     attempts = list(db.scalars(select(Attempt).where(Attempt.enrollment_id.in_(enrollment_ids))))
     done_by_enrollment: dict[uuid.UUID, set[uuid.UUID]] = {}
     for item in progress:
@@ -152,13 +194,16 @@ def refresh(profile: Profile = Depends(get_current_profile), db: Session = Depen
                 kind, priority = "review_assessment", 90 if previously_attempted else 75
                 reason = ("Hay una evaluación que puedes volver a practicar." if previously_attempted
                           else "Tienes una evaluación pendiente en este curso.")
-                evidence = (f"{len(unfinished)} evaluación(es) pendientes de aprobar; "
+                evidence = (f"{len(unfinished)} evaluación(es) pendientes de aprobar "
+                            f"(siguiente: «{unfinished[0].title}»); "
                             f"{previously_attempted} con intentos previos.")
                 impact = "Revisar el contenido podría ayudarte a preparar tu evaluación."
             elif pending:
                 kind, priority = "continue_course", 70
                 reason = "Te quedan lecciones de este curso por completar."
-                evidence = f"{len(done & lesson_ids)} de {len(lesson_ids)} lecciones completadas."
+                next_lesson = next(lesson for lesson in lessons if lesson.course_id == course.id and lesson.id not in done)
+                evidence = (f"{len(done & lesson_ids)} de {len(lesson_ids)} lecciones completadas; "
+                            f"siguiente: «{next_lesson.title}».")
                 impact = "Continuar te permitirá avanzar en el curso."
             else:
                 continue
@@ -277,6 +322,9 @@ def review(item_id: uuid.UUID, data: ReviewInput, profile: Profile = Depends(get
 def guided_answer(data: TutorInput, profile: Profile = Depends(get_current_profile),
                   db: Session = Depends(get_db)):
     _student(profile)
+    context = _student_course_context(db, profile, data.question)
+    if context is not None:
+        return {**context, "source": SOURCE, "model_version": None}
     if not any(word in data.question.lower() for word in
                ("curso", "estudi", "recomend", "progreso", "seguir", "aprender")):
         return {"answer": "Solo puedo orientar sobre tus cursos y sugerencias revisadas. Para otras preguntas, consulta a tu docente.",
