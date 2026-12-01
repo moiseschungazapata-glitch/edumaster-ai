@@ -34,6 +34,8 @@ def validate_production_settings() -> None:
     """Reject missing or development settings before exposing a production API."""
     if os.getenv("APP_ENV", "development") != "production":
         return
+    if os.getenv("SHARED_RATE_LIMIT", "0") not in {"0", "1"}:
+        raise RuntimeError("SHARED_RATE_LIMIT debe ser 0 o 1")
     from urllib.parse import parse_qs
 
     url = supabase_url()

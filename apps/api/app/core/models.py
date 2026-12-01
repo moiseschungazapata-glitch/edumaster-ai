@@ -2,12 +2,22 @@ import uuid
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, Uuid, UniqueConstraint, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, Uuid, UniqueConstraint, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
 class Base(DeclarativeBase):
     pass
+
+
+class RequestRateLimit(Base):
+    __tablename__ = "request_rate_limits"
+    __table_args__ = (CheckConstraint("hits >= 1", name="valid_rate_limit_hits"),
+                      Index("ix_request_rate_limits_bucket", "bucket"))
+
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    bucket: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    hits: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
 class Institution(Base):

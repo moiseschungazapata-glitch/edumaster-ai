@@ -2,12 +2,13 @@ import uuid
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.core.db import get_db
 from app.core.models import AuditRecord, Base, Institution, Profile
-from app.core.rate_limit import RateLimiter
+from app.core.rate_limit import RateLimiter, SharedRateLimiter
 from app.core.security import get_identity
 from app.main import app
 
@@ -33,6 +34,41 @@ def test_rate_limit_window_and_response_headers(monkeypatch):
         assert blocked.status_code == 429
         assert int(blocked.headers["retry-after"]) > 0
         assert blocked.headers["cache-control"] == "no-store"
+
+
+def test_shared_rate_limit_is_atomic_across_instances_and_fails_closed(monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    now = [120.0]
+    first = SharedRateLimiter(limit=2, window=60, clock=lambda: now[0], engine_factory=lambda: engine)
+    second = SharedRateLimiter(limit=2, window=60, clock=lambda: now[0], engine_factory=lambda: engine)
+    assert first.check("student:GET") == 0
+    assert second.check("student:GET") == 0
+    assert first.check("student:GET") == 60
+    assert second.check("other:GET") == 0
+    now[0] = 180.0
+    assert second.check("student:GET") == 0
+    monkeypatch.setenv("SHARED_RATE_LIMIT", "1")
+    monkeypatch.setattr("app.main.shared_limiter", SharedRateLimiter(limit=2, window=60,
+                        clock=lambda: now[0], engine_factory=lambda: engine))
+    try:
+        with TestClient(app) as client:
+            assert client.get("/api/v1/me").status_code != 429
+            assert client.get("/api/v1/me").status_code != 429
+            blocked = client.get("/api/v1/me")
+            assert blocked.status_code == 429 and blocked.headers["retry-after"] == "60"
+            assert blocked.headers["x-content-type-options"] == "nosniff"
+            assert blocked.headers["cache-control"] == "no-store"
+            def unavailable():
+                raise OperationalError("SELECT 1", {}, Exception("offline"))
+            monkeypatch.setattr("app.main.shared_limiter", SharedRateLimiter(engine_factory=unavailable))
+            failure = client.get("/api/v1/me")
+            assert failure.status_code == 503
+            assert failure.headers["retry-after"] == "30"
+            assert failure.headers["x-request-id"]
+            assert failure.headers["cache-control"] == "no-store"
+    finally:
+        engine.dispose()
 
 
 def test_audit_records_are_institution_scoped_and_role_gated():

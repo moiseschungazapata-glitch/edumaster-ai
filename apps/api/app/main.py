@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import time
 import uuid
 
@@ -9,12 +10,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import allowed_origins, database_url, supabase_url, validate_production_settings
 from app.core.db import get_db
 from app.core.models import Profile
 from app.core.security import get_current_profile, require_roles
-from app.core.rate_limit import limiter
+from app.core.rate_limit import limiter, shared_limiter
 from app.academic import router as academic_router
 from app.dashboard import router as dashboard_router
 from app.analytics import router as analytics_router
@@ -26,7 +28,10 @@ logger = logging.getLogger("edumaster.api")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 
 validate_production_settings()
-app = FastAPI(title="EduMaster.ai API", version="0.1.0", docs_url="/docs", openapi_url="/openapi.json")
+app = FastAPI(title="EduMaster.ai API", version="0.1.0",
+              docs_url=None if os.getenv("APP_ENV") == "production" else "/docs",
+              redoc_url=None if os.getenv("APP_ENV") == "production" else "/redoc",
+              openapi_url=None if os.getenv("APP_ENV") == "production" else "/openapi.json")
 app.add_middleware(CORSMiddleware, allow_origins=allowed_origins(), allow_credentials=False, allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Authorization", "Content-Type", "X-Request-ID"])
 app.include_router(academic_router, prefix="/api/v1")
 app.include_router(dashboard_router, prefix="/api/v1")
@@ -42,10 +47,25 @@ async def request_log(request: Request, call_next):
     start = time.monotonic()
     try:
         wait = 0
+        unavailable = False
         if request.url.path.startswith("/api/v1/"):
-            wait = limiter.check(f"{request.client.host if request.client else 'unknown'}:{request.method}")
-        response = (JSONResponse({"detail": "Demasiadas solicitudes"}, status_code=429,
-                                 headers={"Retry-After": str(wait)}) if wait else await call_next(request))
+            key = f"{request.client.host if request.client else 'unknown'}:{request.method}"
+            if os.getenv("SHARED_RATE_LIMIT") == "1":
+                try:
+                    wait = await run_in_threadpool(shared_limiter.check, key)
+                except (RuntimeError, SQLAlchemyError):
+                    logger.exception(json.dumps({"request_id": request_id, "event": "rate_limit_unavailable"}))
+                    unavailable = True
+            else:
+                wait = limiter.check(key)
+        if unavailable:
+            response = JSONResponse({"detail": "Control de solicitudes no disponible"}, status_code=503,
+                                    headers={"Retry-After": "30"})
+        elif wait:
+            response = JSONResponse({"detail": "Demasiadas solicitudes"}, status_code=429,
+                                    headers={"Retry-After": str(wait)})
+        else:
+            response = await call_next(request)
     except Exception:
         logger.exception(json.dumps({"request_id": request_id, "path": request.url.path, "event": "unhandled_error"}))
         raise
@@ -76,6 +96,8 @@ def readiness(db: Session = Depends(get_db)):
         db.execute(text("SELECT code FROM courses LIMIT 0"))
         db.execute(text("SELECT id FROM path_versions LIMIT 0"))
         db.execute(text("SELECT id FROM notifications LIMIT 0"))
+        if os.getenv("SHARED_RATE_LIMIT") == "1":
+            db.execute(text("SELECT bucket FROM request_rate_limits LIMIT 0"))
         db.execute(text("SELECT id FROM study_sessions LIMIT 0"))
         db.execute(text("SELECT schema_version, correlation_id FROM academic_events LIMIT 0"))
     except (RuntimeError, SQLAlchemyError) as exc:

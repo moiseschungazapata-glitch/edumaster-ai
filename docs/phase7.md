@@ -7,7 +7,7 @@ Estado: **en progreso**. Esta guía registra evidencia local y verificaciones pe
 - API: registro de solicitudes con identificador, duración y estado; salud `/health/live` y `/health/ready`.
 - Cambios académicos y decisiones sobre recomendaciones: auditoría transaccional en `audit_records`; consulta paginada por límite desde `GET /api/v1/audit` para admin, coordinator, auditor o superadmin, siempre limitada a su institución. No se guardan contraseñas, tokens, contenido de la pregunta al tutor ni texto de notas en el registro.
 - Cabeceras defensivas de API: `nosniff`, política de referentes, bloqueo de marcos, permisos, `no-store` en `/api/v1/`, HSTS en HTTPS. El sitio web desplegado requiere su propia política de cabeceras.
-- Límite local: 120 peticiones por minuto por IP y método en `/api/v1/`, con respuesta 429 y `Retry-After`. Es un control **por proceso**, no protege un despliegue de múltiples instancias. Configurar un limitador compartido o en el borde antes de exposición pública; revisar la IP real solo mediante proxy de confianza.
+- Límite compartido optativo: aplicar la migración `0009_shared_rate_limit` y configurar `SHARED_RATE_LIMIT=1` en la API. Cuenta 120 peticiones/minuto por IP observada y método mediante un incremento atómico en PostgreSQL, compartido entre instancias; responde 429 y `Retry-After`. Si falla PostgreSQL, la API responde 503. Si la variable no está activa se conserva el límite local por proceso. El límite de borde para login (Supabase) sigue pendiente. No confiar en cabeceras de IP suministradas por el cliente; confirmar en el despliegue qué IP proporciona realmente el proxy de Vercel.
 - Automatización local: `cd apps/api; .\.venv\Scripts\python.exe -m pytest -q` y `cd apps/web; npm run build`. Las pruebas SQLite no reemplazan pruebas de RLS en PostgreSQL.
 
 ## Matriz de aceptación y amenazas
@@ -25,7 +25,7 @@ Estado: **en progreso**. Esta guía registra evidencia local y verificaciones pe
 
 ## Procedimiento para completar la aceptación
 
-1. En `C:\edumaster-ai\apps\api`, aplicar ` .\.venv\Scripts\alembic.exe upgrade head` al entorno de pruebas con respaldo previo. Verificar `alembic current` = `0005_audit`; comprobar RLS habilitado y permisos efectivos en PostgreSQL para las credenciales usadas por API y cliente. La migración no se ejecuta automáticamente al iniciar la API.
+1. En `C:\edumaster-ai\apps\api`, aplicar `.\.venv\Scripts\alembic.exe upgrade head` al entorno de pruebas con respaldo previo. Verificar `alembic current` = `0009_shared_rate_limit`; comprobar RLS habilitado y permisos efectivos en PostgreSQL para las credenciales usadas por API y cliente. Activar `SHARED_RATE_LIMIT=1` solamente tras comprobar la tabla. La migración no se ejecuta automáticamente al iniciar la API.
 2. Crear cuentas de prueba para dos instituciones y los roles student, teacher, admin y auditor. Recorrer la matriz de permisos, registrando petición, estado HTTP y captura sin credenciales. Verificar que un acceso inválido no crea evento de auditoría y que las operaciones aceptadas sí lo crean.
 3. Revisar con teclado todas las páginas: foco visible, orden de tabulación, formularios con etiqueta y errores anunciados, contraste, móvil y zoom de 200 %. Ejecutar auditoría automática de accesibilidad y corregir hallazgos; registrar navegador y evidencia.
 4. Ejecutar pruebas E2E de login, recarga de sesión, creación de curso, matrícula, evaluación, panel y ciclo completo de recomendación con datos de prueba. No usar estudiantes reales sin autorización.
