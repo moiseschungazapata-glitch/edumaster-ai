@@ -298,6 +298,15 @@ html[data-edumaster-theme='light'] body{background:#eaf3fd}.theme-light{color:#1
 .live-kpi span { font-size: 13px; }
 .live-kpi strong { font-size: clamp(26px, 3vw, 38px); color: #4dd3ed; }
 .live-kpi small, .live-source { opacity: .8; font-size: 11px; }
+.live-kpi .kpi-change { color: #8adce8; opacity: 1; }
+.notification-count { position: absolute; top: -7px; right: -7px; min-width: 18px; padding: 2px 4px; border-radius: 12px; background: #0d9fb9; color: white; font-size: 10px; text-align: center; }
+.notification-popover { min-width: min(360px, 92vw); max-height: 65vh; overflow-y: auto; }
+.notification-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.notification-row { display: flex; flex-direction: column; align-items: flex-start; width: 100%; gap: 4px; padding: 8px; border: 0; border-bottom: 1px solid #47627a55; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.notification-row.notification-unread { background: #188baa25; }
+.notification-row small { opacity: .75; }
+.course-progress-list { display: grid; gap: 16px; margin-top: 16px; }
+.course-progress-list > div > div:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 7px; font-size: 13px; }
 .live-main { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr); gap: 18px; }
 .live-legend { display: flex; gap: 10px 20px; flex-wrap: wrap; margin-top: 14px; font-size: 11px; }
 .live-legend span { display: inline-flex; align-items: center; gap: 7px; color: #b7cce2; }

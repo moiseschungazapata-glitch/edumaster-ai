@@ -3,19 +3,25 @@ import { apiBaseUrl, supabase, type Profile } from './auth';
 
 export type DashboardData = {
   source: string; generated_at: string; period_days: number; cursor: number;
-  metrics: { published_courses: number; enrollments: number; students: number; completed_lessons: number; passed_assessments: number; completion_percent: number; completed_enrollments: number };
+  metrics: { published_courses: number; enrollments: number; students: number; completed_lessons: number; passed_assessments: number; completion_percent: number; completed_enrollments: number; certificates: number; active_students: number; learning_hours: number };
+  comparisons: Record<string, { previous: number; change_percent: number | null }>;
   series: { start: string; enrollments: number; lessons: number; passed_assessments: number }[];
+  course_progress: { id: string; title: string; enrollments: number; completed: number; completion_percent: number }[];
   recent_events: { id: number; title: string; kind: string; course_id: string | null; occurred_at: string }[];
 };
 type Course = { id: string; title: string };
+type Cohort = { id: string; name: string };
 const apiUrl = apiBaseUrl;
 const dateText = (value: string) => new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' }).format(new Date(value));
 
 export function useDashboard(profile: Profile | null, enabled = true) {
   const [days, setDays] = useState(30);
   const [courseId, setCourseId] = useState('');
+  const [cohortId, setCohortId] = useState('');
   const [data, setData] = useState<DashboardData | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
+  const [cohorts, setCohorts] = useState<Cohort[]>([]);
+  const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);
   const reload = useCallback(async (signal?: AbortSignal) => {
@@ -24,23 +30,28 @@ export function useDashboard(profile: Profile | null, enabled = true) {
     if (!session) throw new Error('La sesión venció. Vuelve a iniciar sesión.');
     const headers = { Authorization: `Bearer ${session.access_token}` };
     const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000);
-    const response = await fetch(`${apiUrl}/api/v1/dashboard?days=${days}${courseId ? `&course_id=${encodeURIComponent(courseId)}` : ''}`, { headers, signal: requestSignal });
+    const response = await fetch(`${apiUrl}/api/v1/dashboard?days=${days}${courseId ? `&course_id=${encodeURIComponent(courseId)}` : ''}${cohortId ? `&cohort_id=${encodeURIComponent(cohortId)}` : ''}`, { headers, signal: requestSignal });
     if (!response.ok) throw new Error(`No se pudieron cargar los indicadores (${response.status}).`);
     const next = await response.json() as DashboardData;
     if (!signal?.aborted) { setData(next); setError(''); }
     return next;
-  }, [profile, days, courseId]);
+  }, [profile, days, courseId, cohortId]);
 
   useEffect(() => {
-    if (!profile) { setData(null); setCourses([]); setCourseId(''); setDays(30); setError(''); return; }
+    if (!profile) { setData(null); setCourses([]); setCohorts([]); setCourseId(''); setCohortId(''); setDays(30); setRevision(0); setError(''); return; }
     if (!enabled) return;
     const controller = new AbortController();
     void (async () => {
       try {
         const session = (await supabase?.auth.getSession())?.data.session;
         if (!session) return;
-        const response = await fetch(`${apiUrl}/api/v1/courses`, { headers: { Authorization: `Bearer ${session.access_token}` }, signal: controller.signal });
-        if (response.ok) setCourses(await response.json() as Course[]);
+        const headers = { Authorization: `Bearer ${session.access_token}` };
+        const [courseResponse, cohortResponse] = await Promise.all([
+          fetch(`${apiUrl}/api/v1/courses`, { headers, signal: controller.signal }),
+          fetch(`${apiUrl}/api/v1/dashboard/cohorts`, { headers, signal: controller.signal }),
+        ]);
+        if (courseResponse.ok) setCourses(await courseResponse.json() as Course[]);
+        if (cohortResponse.ok) setCohorts(await cohortResponse.json() as Cohort[]);
       } catch { /* The dashboard error reports unavailable backend data. */ }
     })();
     return () => controller.abort();
@@ -56,6 +67,7 @@ export function useDashboard(profile: Profile | null, enabled = true) {
     };
     const interval = window.setInterval(() => void load(), 60000);
     const stream = async () => {
+      let retry = 1000;
       while (!controller.signal.aborted) {
         try {
           const session = (await supabase?.auth.getSession())?.data.session;
@@ -63,6 +75,7 @@ export function useDashboard(profile: Profile | null, enabled = true) {
           const response = await fetch(`${apiUrl}/api/v1/dashboard/stream?after=${cursor}`, { headers: { Authorization: `Bearer ${session.access_token}`, Accept: 'text/event-stream' }, signal: controller.signal });
           if (!response.ok || !response.body) throw new Error('Canal de eventos no disponible');
           setConnected(true);
+          retry = 1000;
           const reader = response.body.getReader();
           const decoder = new TextDecoder();
           let buffer = '';
@@ -74,19 +87,25 @@ export function useDashboard(profile: Profile | null, enabled = true) {
             while (boundary >= 0) {
               const frame = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2);
               const id = frame.match(/^id:\s*(\d+)/m);
-              if (id && Number(id[1]) > cursor) { cursor = Number(id[1]); void load(); }
+              const raw = frame.split('\n').find(line => line.startsWith('data: '))?.slice(6);
+              let payload: { event_id?: number; schema_version?: number } | null = null;
+              try { payload = raw ? JSON.parse(raw) as { event_id?: number; schema_version?: number } : null; } catch { /* Ignore malformed frames. */ }
+              if (id && payload?.schema_version === 1 && payload.event_id === Number(id[1]) && Number(id[1]) > cursor) {
+                cursor = Number(id[1]); setRevision(value => value + 1); void load();
+              }
               boundary = buffer.indexOf('\n\n');
             }
           }
         } catch { /* Reconnect with the last event cursor; periodic refresh remains active. */ }
         setConnected(false);
-        if (!controller.signal.aborted) await new Promise<void>(resolve => { const timer = window.setTimeout(resolve, 5000); controller.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true }); });
+        if (!controller.signal.aborted) await new Promise<void>(resolve => { const timer = window.setTimeout(resolve, retry); controller.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true }); });
+        retry = Math.min(retry * 2, 30000);
       }
     };
     void (async () => { await load(); if (!controller.signal.aborted) await stream(); })();
     return () => { controller.abort(); clearInterval(interval); setConnected(false); };
   }, [profile, enabled, reload]);
-  return { data, courses, days, setDays, courseId, setCourseId, error, connected, reload };
+  return { data, courses, cohorts, days, setDays, courseId, setCourseId, cohortId, setCohortId, revision, error, connected, reload };
 }
 
 export type DashboardState = ReturnType<typeof useDashboard>;
@@ -131,25 +150,85 @@ function AcademicTrendChart({ series }: { series: DashboardData['series'] }) {
 }
 
 export function LiveDashboard({ state, onNavigate }: { state: DashboardState; onNavigate: (section: string) => void }) {
-  const { data, courses, days, setDays, courseId, setCourseId, error, connected, reload } = state;
-  const m = data?.metrics;
+  const { data, courses, cohorts, days, setDays, courseId, setCourseId, cohortId, setCohortId, error, connected, reload } = state;
+  const metrics = data?.metrics;
+  const cards = [
+    { key: 'published_courses', label: 'Cursos publicados', value: metrics?.published_courses },
+    { key: 'enrollments', label: 'Matrículas del periodo', value: metrics?.enrollments },
+    { key: 'students', label: 'Estudiantes matriculados', value: metrics?.students },
+    { key: 'active_students', label: 'Estudiantes activos', value: metrics?.active_students },
+    { key: 'learning_hours', label: 'Horas de estudio registradas', value: metrics?.learning_hours },
+    { key: 'completed_lessons', label: 'Lecciones completadas', value: metrics?.completed_lessons },
+    { key: 'passed_assessments', label: 'Evaluaciones aprobadas', value: metrics?.passed_assessments },
+    { key: 'certificates', label: 'Certificados emitidos', value: metrics?.certificates },
+    { key: 'completed_enrollments', label: 'Matrículas finalizadas', value: metrics?.completed_enrollments },
+  ];
   return <div className="live-dashboard">
-    <div className="live-toolbar panel"><div><span className="panel-eyebrow">DATOS ACADÉMICOS</span><h2>Actividad y progreso</h2><small>{connected ? '● Actualización en vivo' : '○ Actualización cada minuto'}</small></div><div className="live-filters"><label>Periodo<select value={days} onChange={e => setDays(Number(e.target.value))}><option value={7}>7 días</option><option value={30}>30 días</option><option value={90}>90 días</option></select></label><label>Curso<select value={courseId} onChange={e => setCourseId(e.target.value)}><option value="">Todos los cursos</option>{courses.map(course => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label><button className="outline-button" onClick={() => void reload()}>Actualizar</button></div></div>
+    <div className="live-toolbar panel"><div><span className="panel-eyebrow">DATOS ACADÉMICOS</span><h2>Actividad y progreso</h2><small>{connected ? 'Actualización en vivo' : 'Actualización cada minuto'}</small></div>
+      <div className="live-filters">
+        <label>Periodo<select value={days} onChange={e => setDays(Number(e.target.value))}><option value={7}>7 días</option><option value={30}>30 días</option><option value={90}>90 días</option></select></label>
+        <label>Curso<select value={courseId} onChange={e => setCourseId(e.target.value)}><option value="">Todos los cursos</option>{courses.map(course => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label>
+        <label>Cohorte<select value={cohortId} onChange={e => setCohortId(e.target.value)}><option value="">Todas las cohortes</option>{cohorts.map(cohort => <option key={cohort.id} value={cohort.id}>{cohort.name}</option>)}</select></label>
+        <button className="outline-button" onClick={() => void reload()}>Actualizar</button>
+      </div>
+    </div>
     {error && <div className="academic-message academic-error" role="alert">{error}</div>}
-    {!data && !error && <div role="status" className="panel academic-panel">Cargando indicadores…</div>}
+    {!data && !error && <div role="status" className="panel academic-panel">Cargando indicadores.</div>}
     {data && <>
-      <div className="live-kpis">{[
-        ['Cursos publicados', m?.published_courses], ['Matrículas del periodo', m?.enrollments], ['Estudiantes matriculados', m?.students],
-        ['Lecciones completadas', m?.completed_lessons], ['Evaluaciones aprobadas', m?.passed_assessments], ['Matrículas finalizadas', m?.completed_enrollments],
-      ].map(([label, value]) => <article className="panel live-kpi" key={String(label)}><span>{label}</span><strong>{value}</strong><small>PostgreSQL · {dateText(data.generated_at)}</small></article>)}</div>
-      <div className="live-main"><section className="panel academic-panel"><span className="panel-eyebrow">EVENTOS POR PERIODO</span><h2>Tendencia académica</h2><AcademicTrendChart key={`${days}-${courseId}`} series={data.series} /></section>
-      <section className="panel academic-panel"><span className="panel-eyebrow">FINALIZACIÓN</span><h2>{m?.completion_percent}% de matrículas finalizadas</h2><div className="progress-track"><span style={{ width: `${m?.completion_percent ?? 0}%` }}/></div><p>Una matrícula se completa al terminar todas las lecciones y aprobar todas las actividades. Se calcula sobre las matrículas creadas en el periodo.</p><button className="text-link" onClick={() => onNavigate('courses')}>Ver cursos →</button></section></div>
-      <section className="panel academic-panel"><div className="live-section-head"><div><span className="panel-eyebrow">ÚLTIMOS EVENTOS</span><h2>Actividad reciente</h2></div><button className="text-link" onClick={() => onNavigate('activity')}>Ver actividad →</button></div>{data.recent_events.length ? <ul className="live-events">{data.recent_events.slice(0, 6).map(event => <li key={event.id}><span>{event.title}</span><time>{dateText(event.occurred_at)}</time></li>)}</ul> : <p>No hay actividad registrada en este periodo.</p>}</section>
-      <p className="live-source">Fuente: {data.source}. Actualizado: {dateText(data.generated_at)}. Cursos publicados: total actual; matrículas y estudiantes: altas del periodo; lecciones y evaluaciones: acciones del periodo. Los datos anteriores a la migración de eventos no tienen historial retroactivo.</p>
+      <div className="live-kpis">{cards.map(card => {
+        const comparison = data.comparisons[card.key];
+        return <article className="panel live-kpi" key={card.key}><span>{card.label}</span><strong>{card.value ?? 0}</strong>
+          {comparison && <small className="kpi-change">Periodo anterior: {comparison.previous}. {comparison.change_percent === null ? 'Sin base para variación' : `${comparison.change_percent >= 0 ? '+' : ''}${comparison.change_percent}% de variación`}</small>}
+          <small>PostgreSQL - {dateText(data.generated_at)}</small></article>;
+      })}</div>
+      <div className="live-main"><section className="panel academic-panel"><span className="panel-eyebrow">EVENTOS POR PERIODO</span><h2>Tendencia académica</h2><AcademicTrendChart key={`${days}-${courseId}-${cohortId}`} series={data.series} /></section>
+      <section className="panel academic-panel"><span className="panel-eyebrow">FINALIZACIÓN</span><h2>{metrics?.completion_percent}% de matrículas finalizadas</h2><div className="progress-track"><span style={{ width: `${metrics?.completion_percent ?? 0}%` }}/></div><p>Una matrícula se completa al terminar todas las lecciones y aprobar todas las actividades. Se calcula sobre las matrículas creadas en el periodo.</p><button className="text-link" onClick={() => onNavigate('courses')}>Ver cursos</button></section></div>
+      <section className="panel academic-panel"><span className="panel-eyebrow">CURSOS DEL PERIODO</span><h2>Finalización por curso</h2>
+        {data.course_progress.length ? <div className="course-progress-list">{data.course_progress.map(course => <div key={course.id}>
+          <div><strong>{course.title}</strong><span>{course.completed}/{course.enrollments} - {course.completion_percent}%</span></div>
+          <div className="progress-track"><span style={{ width: `${course.completion_percent}%` }}/></div>
+        </div>)}</div> : <p>No hay cursos para estos filtros.</p>}
+      </section>
+      <section className="panel academic-panel"><div className="live-section-head"><div><span className="panel-eyebrow">ÚLTIMOS EVENTOS</span><h2>Actividad reciente</h2></div><button className="text-link" onClick={() => onNavigate('activity')}>Ver actividad</button></div>{data.recent_events.length ? <ul className="live-events">{data.recent_events.slice(0, 6).map(event => <li key={event.id}><span>{event.title}</span><time>{dateText(event.occurred_at)}</time></li>)}</ul> : <p>No hay actividad registrada en este periodo.</p>}</section>
+      <p className="live-source">Fuente: {data.source}. Actualizado: {dateText(data.generated_at)}. Cursos publicados: total actual; certificados: emitidos y vigentes durante el periodo; estudiantes activos: personas con acciones académicas. Las horas corresponden a sesiones que el estudiante inicia y detiene; no verifican atencion. El historial anterior a la migración de eventos no se reconstruye.</p>
     </>}
   </div>;
 }
 
 export function LiveActivity({ state }: { state: DashboardState }) {
-  return <section className="panel academic-panel"><h2>Actividad académica</h2>{state.error && <p role="alert">{state.error}</p>}{state.data?.recent_events.length ? <ul className="live-events">{state.data.recent_events.map(event => <li key={event.id}><span>{event.title}</span><time>{dateText(event.occurred_at)}</time></li>)}</ul> : <p>Sin eventos en los últimos {state.days} días.</p>}</section>;
+  const { days, setDays, courseId, setCourseId, cohortId, setCohortId, courses, cohorts, revision } = state;
+  const [kind, setKind] = useState('');
+  const [items, setItems] = useState<DashboardData['recent_events']>([]);
+  const [nextBefore, setNextBefore] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(async (before?: number, signal?: AbortSignal) => {
+    const token = (await supabase?.auth.getSession())?.data.session?.access_token;
+    if (!token) throw new Error('Inicia sesion de nuevo.');
+    const query = new URLSearchParams({ days: String(days), limit: '30' });
+    if (courseId) query.set('course_id', courseId);
+    if (cohortId) query.set('cohort_id', cohortId);
+    if (kind) query.set('kind', kind);
+    if (before) query.set('before', String(before));
+    const response = await fetch(`${apiUrl}/api/v1/dashboard/events?${query}`, { headers: { Authorization: `Bearer ${token}` }, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error(`No se pudo cargar la actividad (${response.status}).`);
+    const result = await response.json() as { items: DashboardData['recent_events']; next_before: number | null };
+    if (!signal?.aborted) { setItems(current => before ? [...current, ...result.items] : result.items); setNextBefore(result.next_before); setError(''); }
+  }, [days, courseId, cohortId, kind]);
+  useEffect(() => {
+    const controller = new AbortController(); setLoading(true);
+    void load(undefined, controller.signal).catch(e => { if (!controller.signal.aborted) setError((e as Error).message); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [load, revision]);
+  const kinds = ['course_created', 'course_published', 'enrolled', 'lesson_completed', 'study_session_completed', 'course_completed', 'assessment_submitted', 'assessment_passed', 'assessment_failed', 'certificate_issued', 'certificate_revoked', 'certificate_reissued', 'path_exception_granted'];
+  return <section className="panel academic-panel"><h2>Actividad académica</h2>
+    <div className="live-filters"><label>Periodo<select value={days} onChange={e => setDays(Number(e.target.value))}><option value={7}>7 días</option><option value={30}>30 días</option><option value={90}>90 días</option></select></label>
+      <label>Curso<select value={courseId} onChange={e => setCourseId(e.target.value)}><option value="">Todos los cursos</option>{courses.map(course => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label>
+      <label>Cohorte<select value={cohortId} onChange={e => setCohortId(e.target.value)}><option value="">Todas las cohortes</option>{cohorts.map(cohort => <option key={cohort.id} value={cohort.id}>{cohort.name}</option>)}</select></label>
+      <label>Tipo<select value={kind} onChange={e => setKind(e.target.value)}><option value="">Todos los eventos</option>{kinds.map(value => <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>)}</select></label>
+    </div>
+    {loading && <p role="status">Cargando actividad.</p>}{error && <p role="alert">{error}</p>}
+    {items.length ? <ul className="live-events">{items.map(item => <li key={item.id}><span>{item.title}</span><time>{dateText(item.occurred_at)}</time></li>)}</ul> : !loading && <p>Sin eventos en este periodo.</p>}
+    {nextBefore && <button className="outline-button" disabled={loading} onClick={() => { setLoading(true); void load(nextBefore).catch(e => setError((e as Error).message)).finally(() => setLoading(false)); }}>Mostrar más</button>}
+  </section>;
 }

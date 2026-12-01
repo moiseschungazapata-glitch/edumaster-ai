@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -6,7 +7,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.core.db import get_db
-from app.core.models import Base, Institution, Profile
+from app.core.models import Base, Cohort, CohortMember, Institution, Profile, StudySession
 from app.core.security import get_identity
 from app.main import app
 
@@ -39,6 +40,16 @@ def test_dashboard_uses_saved_events_and_isolates_institutions():
             client.post(f"/api/v1/courses/{course_id}/publish")
             current["id"] = student
             client.post(f"/api/v1/courses/{course_id}/enroll")
+            study_path = f"/api/v1/courses/{course_id}/lessons/{lesson_id}/study"
+            assert client.post(f"{study_path}/start").status_code == 201
+            assert client.post(f"{study_path}/start").status_code == 409
+            assert client.get(f"/api/v1/courses/{course_id}").json()["lessons"][0]["active_study"] is True
+            with Session(db_engine) as db:
+                session = db.query(StudySession).one()
+                session.started_at = datetime.now(timezone.utc) - timedelta(hours=1)
+                db.commit()
+            assert client.post(f"{study_path}/stop").json()["duration_seconds"] >= 3600
+            assert client.post(f"{study_path}/stop").status_code == 404
             client.post(f"/api/v1/courses/{course_id}/lessons/{lesson_id}/complete")
             client.post(f"/api/v1/courses/{course_id}/activities/{activity_id}/attempts", json={"selected_index": 1})
             own = client.get(f"/api/v1/dashboard?days=7&course_id={course_id}").json()
@@ -48,10 +59,41 @@ def test_dashboard_uses_saved_events_and_isolates_institutions():
             assert own["metrics"]["passed_assessments"] == 1
             assert own["metrics"]["completion_percent"] == 100
             assert len(own["series"]) == 7
-            assert {e["kind"] for e in own["recent_events"]} == {"enrolled", "lesson_completed", "assessment_passed"}
+            assert {"enrolled", "lesson_completed", "assessment_passed", "certificate_issued"} <= {e["kind"] for e in own["recent_events"]}
             assert sum(point["lessons"] for point in own["series"]) == 1
+            assert own["metrics"]["certificates"] == 1
+            assert own["metrics"]["learning_hours"] == 1.0
+            assert own["metrics"]["active_students"] == 1
+            assert own["course_progress"][0]["completion_percent"] == 100
+            assert own["recent_events"][0]["schema_version"] == 1
+            assert uuid.UUID(own["recent_events"][0]["correlation_id"])
+            assert own["comparisons"]["enrollments"]["previous"] == 0
+            assert own["comparisons"]["enrollments"]["change_percent"] is None
+            own_notifications = client.get("/api/v1/notifications").json()
+            assert own_notifications["unread_count"] >= 2
+            first_notification = own_notifications["items"][0]["id"]
+            assert client.post(f"/api/v1/notifications/{first_notification}/read").status_code == 200
+            assert client.get("/api/v1/notifications").json()["unread_count"] == own_notifications["unread_count"] - 1
+            with Session(db_engine) as db:
+                cohort = Cohort(institution_id=institution_a, name="Grupo 1")
+                db.add(cohort)
+                db.flush()
+                db.add(CohortMember(cohort_id=cohort.id, student_id=student))
+                db.commit()
+                cohort_id = cohort.id
+            assert client.get(f"/api/v1/dashboard?cohort_id={cohort_id}").json()["metrics"]["enrollments"] == 1
+            filtered_events = client.get(f"/api/v1/dashboard/events?cohort_id={cohort_id}&kind=lesson_completed").json()
+            assert [item["kind"] for item in filtered_events["items"]] == ["lesson_completed"]
+            first_page = client.get("/api/v1/dashboard/events?limit=1").json()
+            assert len(first_page["items"]) == 1 and first_page["next_before"]
+            second_page = client.get(f"/api/v1/dashboard/events?limit=1&before={first_page['next_before']}").json()
+            assert second_page["items"][0]["id"] < first_page["items"][0]["id"]
             current["id"] = outsider
+            assert client.post(f"{study_path}/start").status_code == 404
             assert client.get(f"/api/v1/dashboard?course_id={course_id}").status_code == 404
+            assert client.get(f"/api/v1/dashboard?cohort_id={cohort_id}").status_code == 404
+            assert client.get(f"/api/v1/dashboard/events?course_id={course_id}").status_code == 404
+            assert client.post(f"/api/v1/notifications/{first_notification}/read").status_code == 404
             other = client.get("/api/v1/dashboard").json()
             assert other["metrics"]["published_courses"] == 0
             assert other["recent_events"] == []
@@ -59,6 +101,17 @@ def test_dashboard_uses_saved_events_and_isolates_institutions():
             teacher_view = client.get("/api/v1/dashboard").json()
             assert teacher_view["metrics"]["completion_percent"] == 100
             assert any(e["kind"] == "enrolled" for e in teacher_view["recent_events"])
+            teacher_notifications = client.get("/api/v1/notifications").json()
+            assert any(item["kind"] == "assessment_passed" for item in teacher_notifications["items"])
+            assert client.patch("/api/v1/notifications/settings", json={"muted": True}).json()["muted"]
+            assert client.get("/api/v1/notifications/settings").json()["muted"]
+            assert client.post("/api/v1/notifications/read-all").status_code == 200
+            assert client.get("/api/v1/notifications").json()["unread_count"] == 0
+            count_before = len(client.get("/api/v1/notifications").json()["items"])
+            current["id"] = student
+            assert client.post(f"/api/v1/courses/{course_id}/activities/{activity_id}/attempts", json={"selected_index": 0}).status_code == 201
+            current["id"] = teacher
+            assert len(client.get("/api/v1/notifications").json()["items"]) == count_before
     finally:
         app.dependency_overrides.clear()
         db_engine.dispose()

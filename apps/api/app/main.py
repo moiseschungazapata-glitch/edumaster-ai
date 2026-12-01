@@ -20,6 +20,7 @@ from app.dashboard import router as dashboard_router
 from app.analytics import router as analytics_router
 from app.guidance import router as guidance_router
 from app.audit import router as audit_router
+from app.notifications import router as notifications_router
 
 logger = logging.getLogger("edumaster.api")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -32,6 +33,7 @@ app.include_router(dashboard_router, prefix="/api/v1")
 app.include_router(analytics_router, prefix="/api/v1")
 app.include_router(guidance_router, prefix="/api/v1")
 app.include_router(audit_router, prefix="/api/v1")
+app.include_router(notifications_router, prefix="/api/v1")
 
 
 @app.middleware("http")
@@ -73,6 +75,9 @@ def readiness(db: Session = Depends(get_db)):
         db.execute(text("SELECT 1"))
         db.execute(text("SELECT code FROM courses LIMIT 0"))
         db.execute(text("SELECT id FROM path_versions LIMIT 0"))
+        db.execute(text("SELECT id FROM notifications LIMIT 0"))
+        db.execute(text("SELECT id FROM study_sessions LIMIT 0"))
+        db.execute(text("SELECT schema_version, correlation_id FROM academic_events LIMIT 0"))
     except (RuntimeError, SQLAlchemyError) as exc:
         raise HTTPException(status_code=503, detail="Servicio o esquema académico no preparado") from exc
     return {"status": "ready"}

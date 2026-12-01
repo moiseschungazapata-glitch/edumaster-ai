@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, defer
 
 from app.core.db import get_db
 from app.core.config import allowed_origins
-from app.core.models import AcademicEvent, Activity, Attempt, Certificate, Cohort, CohortMember, Course, CourseUnit, Enrollment, LearningPath, Lesson, LessonProgress, LessonResource, LessonVersion, PathAssignment, PathCourse, PathException, PathVersion, Profile
+from app.core.models import AcademicEvent, Activity, Attempt, Certificate, Cohort, CohortMember, Course, CourseUnit, Enrollment, LearningPath, Lesson, LessonProgress, LessonResource, LessonVersion, Notification, NotificationSetting, PathAssignment, PathCourse, PathException, PathVersion, Profile, StudySession
 from app.core.security import get_current_profile
 from app.lesson_revisions import lesson_content_for_view
 
@@ -27,8 +27,24 @@ router = APIRouter(tags=["academic"])
 EDITORS = {"superadmin", "admin", "coordinator", "teacher"}
 
 
-def record(db: Session, profile: Profile, kind: str, course_id: uuid.UUID | None = None):
-    db.add(AcademicEvent(institution_id=institution(profile), actor_id=profile.id, course_id=course_id, kind=kind))
+NOTIFIABLE = {"course_published", "enrolled", "assessment_submitted", "assessment_passed", "assessment_failed", "course_completed", "certificate_issued", "certificate_revoked", "certificate_reissued", "path_assigned", "path_exception_granted"}
+
+
+def record(db: Session, profile: Profile, kind: str, course_id: uuid.UUID | None = None, recipients: list[uuid.UUID] | None = None):
+    subject_id = profile.id if profile.role == "student" else recipients[0] if recipients and len(recipients) == 1 else None
+    event = AcademicEvent(institution_id=institution(profile), actor_id=profile.id, subject_id=subject_id, course_id=course_id, kind=kind)
+    db.add(event)
+    if kind in NOTIFIABLE:
+        db.flush()
+        targets = set(recipients or []) | {profile.id}
+        if course_id and profile.role == "student":
+            teacher = db.scalar(select(Course.teacher_id).where(Course.id == course_id, Course.institution_id == profile.institution_id))
+            if teacher:
+                targets.add(teacher)
+        eligible = set(db.scalars(select(Profile.id).where(Profile.id.in_(targets), Profile.institution_id == profile.institution_id)))
+        muted = set(db.scalars(select(NotificationSetting.user_id).where(NotificationSetting.user_id.in_(eligible), NotificationSetting.muted.is_(True))))
+        for user_id in eligible - muted:
+            db.add(Notification(event_id=event.id, institution_id=profile.institution_id, recipient_id=user_id))
     from app.audit import record as audit_record
     audit_record(db, profile, kind, "course" if course_id else "learning_path", course_id)
 
@@ -206,7 +222,8 @@ def issue_certificate_if_completed(db: Session, profile: Profile, course: Course
     existing = db.scalar(select(Certificate).where(Certificate.enrollment_id == enrollment.id))
     if existing is None:
         db.add(Certificate(enrollment_id=enrollment.id, verification_code=secrets.token_urlsafe(24)))
-        record(db, profile, "certificate_issued", course.id)
+        record(db, profile, "course_completed", course.id, recipients=[enrollment.student_id])
+        record(db, profile, "certificate_issued", course.id, recipients=[enrollment.student_id])
 
 
 def summary(db: Session, course: Course, profile: Profile) -> dict:
@@ -324,8 +341,9 @@ def course_detail(course_id: uuid.UUID, profile: Profile = Depends(get_current_p
                       "has_file": bool(resource.artifact_mime)}
                      for resource in db.scalars(select(LessonResource).options(defer(LessonResource.artifact))
                                                 .where(LessonResource.lesson_id == item.id))]
+        active_study = db.scalar(select(StudySession.id).where(StudySession.enrollment_id == enrollment.id, StudySession.lesson_id == item.id, StudySession.ended_at.is_(None))) if enrollment else None
         return {"id": item.id, "unit_id": item.unit_id, "title": item.title, "content": content,
-                "suggested_content": suggested, "position": item.position, "resources": resources}
+                "suggested_content": suggested, "position": item.position, "resources": resources, "active_study": bool(active_study)}
 
     result["lessons"] = [lesson_view(item) for item in lessons] if enrollment or profile.role in EDITORS else []
     result["activities"] = [{"id": item.id, "title": item.title, "question": item.question, "kind": item.kind, "options": json.loads(item.options_json), "position": item.position, "max_attempts": item.max_attempts, "passing_score": item.passing_score, "weight": item.weight, "due_at": item.due_at, "rubric": item.rubric, **({"correct_index": item.correct_index, "correct_answer": item.correct_answer} if profile.role in EDITORS else {})} for item in activities] if enrollment or profile.role in EDITORS else []
@@ -667,6 +685,40 @@ def complete_lesson(course_id: uuid.UUID, lesson_id: uuid.UUID, profile: Profile
     return {"status": "completed"}
 
 
+@router.post("/courses/{course_id}/lessons/{lesson_id}/study/start", status_code=201)
+def start_study(course_id: uuid.UUID, lesson_id: uuid.UUID, profile: Profile = Depends(get_current_profile), db: Session = Depends(get_db)):
+    course = course_or_404(db, profile, course_id)
+    enrollment = enrollment_or_403(db, profile, course)
+    if not db.scalar(select(Lesson.id).where(Lesson.id == lesson_id, Lesson.course_id == course.id)):
+        raise HTTPException(404, "Leccion no encontrada")
+    if db.scalar(select(StudySession.id).where(StudySession.enrollment_id == enrollment.id, StudySession.ended_at.is_(None))):
+        raise HTTPException(409, "Termina la sesion de estudio anterior")
+    session = StudySession(enrollment_id=enrollment.id, lesson_id=lesson_id)
+    db.add(session)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "Ya tienes una sesion de estudio activa") from exc
+    return {"id": session.id, "status": "active"}
+
+
+@router.post("/courses/{course_id}/lessons/{lesson_id}/study/stop")
+def stop_study(course_id: uuid.UUID, lesson_id: uuid.UUID, profile: Profile = Depends(get_current_profile), db: Session = Depends(get_db)):
+    course = course_or_404(db, profile, course_id)
+    enrollment = enrollment_or_403(db, profile, course)
+    session = db.scalar(select(StudySession).where(StudySession.enrollment_id == enrollment.id,
+                        StudySession.lesson_id == lesson_id, StudySession.ended_at.is_(None)))
+    if session is None:
+        raise HTTPException(404, "No hay una sesion activa en esta leccion")
+    now = datetime.now(timezone.utc)
+    session.ended_at = now
+    session.duration_seconds = min(4 * 3600, max(0, int((now - session.started_at.replace(tzinfo=session.started_at.tzinfo or timezone.utc)).total_seconds())))
+    record(db, profile, "study_session_completed", course.id)
+    db.commit()
+    return {"status": "completed", "duration_seconds": session.duration_seconds}
+
+
 @router.post("/courses/{course_id}/activities/{activity_id}/attempts", status_code=201)
 def submit_answer(course_id: uuid.UUID, activity_id: uuid.UUID, data: AnswerInput, profile: Profile = Depends(get_current_profile), db: Session = Depends(get_db)):
     course = course_or_404(db, profile, course_id)
@@ -770,7 +822,7 @@ def grade_submission(course_id: uuid.UUID, attempt_id: uuid.UUID, data: GradeInp
     attempt.feedback = data.feedback.strip()
     attempt.graded_by = profile.id
     attempt.graded_at = datetime.now(timezone.utc)
-    record(db, profile, "assessment_passed" if data.score >= activity.passing_score else "assessment_failed", course.id)
+    record(db, profile, "assessment_passed" if data.score >= activity.passing_score else "assessment_failed", course.id, recipients=[enrollment.student_id])
     db.flush()
     lessons = list(db.scalars(select(Lesson).where(Lesson.course_id == course.id)))
     activities = list(db.scalars(select(Activity).where(Activity.course_id == course.id)))
@@ -781,7 +833,7 @@ def grade_submission(course_id: uuid.UUID, attempt_id: uuid.UUID, data: GradeInp
         if certificate:
             certificate.status = "revoked"
             certificate.revoked_at = datetime.now(timezone.utc)
-            record(db, profile, "certificate_revoked", course.id)
+            record(db, profile, "certificate_revoked", course.id, recipients=[enrollment.student_id])
     db.commit()
     return {"score": attempt.score, "passed": attempt.score >= activity.passing_score}
 
@@ -950,7 +1002,7 @@ def assign_path_cohort(path_id: uuid.UUID, data: AssignPathCohortInput, profile:
             db.add(PathAssignment(path_id=path.id, student_id=student_id, target_at=data.target_at))
     inserted = len(set(members) - existing)
     if inserted:
-        record(db, profile, "path_assigned")
+        record(db, profile, "path_assigned", recipients=list(set(members) - existing))
     db.commit()
     return {"assigned": inserted, "already_assigned": len(members) - inserted}
 
@@ -1067,7 +1119,7 @@ def assign_path(path_id: uuid.UUID, data: AssignPathInput, profile: Profile = De
     if db.scalar(select(PathAssignment.id).where(PathAssignment.path_id == path_id, PathAssignment.student_id == student.id)):
         raise HTTPException(409, "La ruta ya está asignada")
     db.add(PathAssignment(path_id=path_id, student_id=student.id, target_at=data.target_at))
-    record(db, profile, "path_assigned")
+    record(db, profile, "path_assigned", recipients=[student.id])
     db.commit()
     return {"status": "assigned"}
 
@@ -1091,7 +1143,7 @@ def grant_path_exception(path_id: uuid.UUID, data: PathExceptionInput, profile: 
     if db.scalar(select(PathException.id).where(PathException.path_id == path_id, PathException.student_id == student.id, PathException.course_id == data.course_id)):
         raise HTTPException(409, "La excepcion ya existe")
     db.add(PathException(path_id=path_id, student_id=student.id, course_id=data.course_id, granted_by=profile.id, reason=data.reason.strip()))
-    record(db, profile, "path_exception_granted", data.course_id)
+    record(db, profile, "path_exception_granted", data.course_id, recipients=[student.id])
     try:
         db.commit()
     except IntegrityError as exc:
@@ -1158,13 +1210,13 @@ def download_certificate(certificate_id: uuid.UUID, request: Request, profile: P
 
 @router.post("/certificates/{certificate_id}/revoke")
 def revoke_certificate(certificate_id: uuid.UUID, profile: Profile = Depends(get_current_profile), db: Session = Depends(get_db)):
-    certificate, _, course = certificate_for_user(db, profile, certificate_id)
+    certificate, enrollment, course = certificate_for_user(db, profile, certificate_id)
     can_edit(profile, course)
     if certificate.status != "issued":
         raise HTTPException(409, "Ya está anulado")
     certificate.status = "revoked"
     certificate.revoked_at = datetime.now(timezone.utc)
-    record(db, profile, "certificate_revoked", course.id)
+    record(db, profile, "certificate_revoked", course.id, recipients=[enrollment.student_id])
     db.commit()
     return {"status": "revoked"}
 
@@ -1183,7 +1235,7 @@ def reissue_certificate(certificate_id: uuid.UUID, profile: Profile = Depends(ge
     certificate.status = "issued"
     certificate.issued_at = datetime.now(timezone.utc)
     certificate.revoked_at = None
-    record(db, profile, "certificate_reissued", course.id)
+    record(db, profile, "certificate_reissued", course.id, recipients=[enrollment.student_id])
     db.commit()
     return {"status": "issued"}
 
