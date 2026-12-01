@@ -55,10 +55,11 @@ def _validate(row):
     if event_id <= 0 or row["kind"] not in KINDS:
         raise ValueError("invalid id or event kind")
     actor = str(uuid.UUID(str(row["actor_id"])))
+    subject = str(uuid.UUID(str(row["subject_id"]))) if row.get("subject_id") else actor
     course = str(uuid.UUID(str(row["course_id"]))) if row.get("course_id") else None
     if row["kind"] in FEATURE_KINDS and course is None:
         raise ValueError("academic action without course")
-    return event_id, row["kind"], actor, course, _stamp(row["occurred_at"])
+    return event_id, row["kind"], actor, subject, course, _stamp(row["occurred_at"])
 
 
 def build_dataset(records):
@@ -72,7 +73,7 @@ def build_dataset(records):
     latest = None
     for record in records:
         try:
-            event_id, kind, actor, course, occurred = _validate(record)
+            event_id, kind, actor, subject, course, occurred = _validate(record)
         except (ValueError, TypeError, KeyError, OverflowError):
             rejected += 1
             continue
@@ -85,7 +86,8 @@ def build_dataset(records):
         if kind in FEATURE_KINDS:
             group = groups[(occurred.date().isoformat(), course)]
             group[FEATURE_KINDS[kind]] += 1
-            group["actors"].add(actor)
+            if actor == subject:
+                group["actors"].add(actor)
     rows = [
         {"date": day, "course_id": course,
          **{name: item[name] for name in FEATURE_KINDS.values()},
@@ -144,6 +146,7 @@ def main():
             events = db.scalars(select(AcademicEvent).where(
                 AcademicEvent.institution_id == args.institution).order_by(AcademicEvent.id))
             records = [{"id": event.id, "kind": event.kind, "actor_id": event.actor_id,
+                        "subject_id": event.subject_id,
                         "course_id": event.course_id, "occurred_at": database_stamp(event.occurred_at)}
                        for event in events]
         label = "institution-database"
