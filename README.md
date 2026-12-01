@@ -54,7 +54,7 @@ Para verificar **solo la integración con Supabase** desde una terminal con acce
 .\.venv\Scripts\python.exe -m scripts.check_supabase
 ```
 
-La comprobación es de solo lectura y no muestra contraseñas, tokens ni correos. Compara los proyectos de web, API y PostgreSQL; consulta las claves públicas de autenticación; y comprueba la migración `0005_audit`, las tablas y RLS. Si falla por conectividad, ejecútala desde tu PC con internet. Una salida correcta aún requiere iniciar sesión como docente y estudiante y probar un curso, una matrícula y la persistencia tras recargar; estas operaciones no se realizan automáticamente.
+La comprobación es de solo lectura y no muestra contraseñas, tokens ni correos. Compara los proyectos de web, API y PostgreSQL; consulta las claves públicas de autenticación; y comprueba la migración `0009_shared_rate_limit`, las tablas y RLS. Si falla por conectividad, ejecútala desde tu PC con internet. Una salida correcta aún requiere iniciar sesión como docente y estudiante y probar un curso, una matrícula y la persistencia tras recargar; estas operaciones no se realizan automáticamente.
 
 ## Calidad y ambientes
 
@@ -179,7 +179,7 @@ Prueba con dos cuentas: como estudiante, pulsa **Buscar sugerencias**; como doce
 
 ## Fase 7: endurecimiento
 
-Los controles de auditoría, límite local de solicitudes y cabeceras de seguridad se describen junto con las pruebas de aceptación y recuperación en [la guía de fase 7](docs/phase7.md). Aplica la migración `0005_audit` con `alembic upgrade head` en tu entorno de pruebas antes de iniciar la API actualizada. La fase no se considera aceptada hasta completar los ensayos en staging y resolver las dependencias de datos reales e IA de las fases anteriores.
+Los controles de auditoría, límite local de solicitudes y cabeceras de seguridad se describen junto con las pruebas de aceptación y recuperación en [la guía de fase 7](docs/phase7.md). Aplica la migración `0009_shared_rate_limit` con `alembic upgrade head` antes de iniciar la API actualizada. La fase no se considera aceptada hasta completar la recuperación en staging y resolver las dependencias de datos reales e IA de las fases anteriores.
 
 # Actualizacion del nucleo academico (migracion 0007)
 

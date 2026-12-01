@@ -1,8 +1,15 @@
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 from sqlalchemy.pool import NullPool
 
 from app.core.config import allowed_origins, validate_production_settings
-from scripts.smoke_release import endpoint
+from app.core.db import get_db
+from app.core.models import Base
+from app.main import app
+from scripts.smoke_release import endpoint, run
 
 
 def test_production_requires_https_tls_and_explicit_cors(monkeypatch):
@@ -65,3 +72,54 @@ def test_single_project_disables_cross_origin_requests(monkeypatch):
     monkeypatch.setenv("CORS_ORIGINS", "https://example.com")
     with pytest.raises(RuntimeError, match="CORS_ORIGINS"):
         validate_production_settings()
+
+
+def test_readiness_checks_latest_schema_and_reports_deployed_revision(monkeypatch):
+    db_engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(db_engine)
+    with db_engine.begin() as connection:
+        connection.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(64))"))
+        connection.execute(text("INSERT INTO alembic_version VALUES ('0008_notifications')"))
+
+    def session_override():
+        with Session(db_engine) as db:
+            yield db
+
+    app.dependency_overrides[get_db] = session_override
+    monkeypatch.setattr("app.main.supabase_url", lambda: "https://example.supabase.co")
+    monkeypatch.setattr("app.main.database_url", lambda: "postgresql+psycopg://example")
+    monkeypatch.setenv("VERCEL_GIT_COMMIT_SHA", "a" * 40)
+    try:
+        with TestClient(app) as client:
+            assert client.get("/health/ready").status_code == 503
+            with db_engine.begin() as connection:
+                connection.execute(text("UPDATE alembic_version SET version_num = '0009_shared_rate_limit'"))
+            response = client.get("/health/ready")
+            assert response.status_code == 200
+            assert response.json() == {"status": "ready", "schema": "0009_shared_rate_limit", "revision": "a" * 40}
+    finally:
+        app.dependency_overrides.clear()
+        db_engine.dispose()
+
+
+def test_release_smoke_rejects_wrong_commit(monkeypatch):
+    def fake_request(url, token=None):
+        if url.endswith("/health/ready"):
+            return 200, {"status": "ready", "schema": "0009_shared_rate_limit", "revision": "b" * 40}
+        return 200, None
+
+    monkeypatch.setattr("scripts.smoke_release.request", fake_request)
+    with pytest.raises(RuntimeError, match="commit publicado"):
+        run("https://api.example.com", "https://web.example.com", None, "a" * 7)
+
+
+def test_release_smoke_accepts_matching_revision_and_real_web_markup(monkeypatch):
+    def fake_request(url, token=None):
+        if url.endswith("/health/ready"):
+            return 200, {"status": "ready", "schema": "0009_shared_rate_limit", "revision": "a" * 40}
+        if url.endswith("/api/v1/me"):
+            return 401, {"detail": "No autorizado"}
+        return 200, '<!doctype html><title>EduMaster.ai</title><div id="root"></div>'
+
+    monkeypatch.setattr("scripts.smoke_release.request", fake_request)
+    run("https://api.example.com", "https://web.example.com", None, "a" * 7)

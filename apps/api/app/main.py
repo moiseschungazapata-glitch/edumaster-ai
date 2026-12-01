@@ -96,13 +96,18 @@ def readiness(db: Session = Depends(get_db)):
         db.execute(text("SELECT code FROM courses LIMIT 0"))
         db.execute(text("SELECT id FROM path_versions LIMIT 0"))
         db.execute(text("SELECT id FROM notifications LIMIT 0"))
+        db.execute(text("SELECT bucket FROM request_rate_limits LIMIT 0"))
         if os.getenv("SHARED_RATE_LIMIT") == "1":
             db.execute(text("SELECT bucket FROM request_rate_limits LIMIT 0"))
         db.execute(text("SELECT id FROM study_sessions LIMIT 0"))
         db.execute(text("SELECT schema_version, correlation_id FROM academic_events LIMIT 0"))
+        migration = db.execute(text("SELECT version_num FROM alembic_version")).scalar_one_or_none()
+        if migration != "0009_shared_rate_limit":
+            raise RuntimeError("Migración pendiente")
     except (RuntimeError, SQLAlchemyError) as exc:
         raise HTTPException(status_code=503, detail="Servicio o esquema académico no preparado") from exc
-    return {"status": "ready"}
+    return {"status": "ready", "revision": os.getenv("VERCEL_GIT_COMMIT_SHA", "").strip() or None,
+            "schema": migration}
 
 
 @app.get("/api/v1/me")

@@ -19,7 +19,7 @@ def endpoint(value: str, *, insecure_local: bool = False) -> str:
     return value.rstrip("/")
 
 
-def request(url: str, token: str | None = None) -> tuple[int, dict | None]:
+def request(url: str, token: str | None = None) -> tuple[int, dict | str]:
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
         with urlopen(Request(url, headers=headers), timeout=10) as response:
@@ -29,28 +29,34 @@ def request(url: str, token: str | None = None) -> tuple[int, dict | None]:
     try:
         payload = json.loads(body)
     except (ValueError, UnicodeDecodeError):
-        payload = None
+        payload = body.decode("utf-8", errors="replace")
     return status, payload
 
 
-def run(api: str, web: str, token: str | None) -> None:
+def run(api: str, web: str, token: str | None, expected_commit: str | None = None) -> None:
     # A recent rollout may need a few seconds for its database connection.
     for attempt in range(3):
         try:
             status, payload = request(f"{api}/health/ready")
         except (URLError, TimeoutError):
             status, payload = 0, None
-        if status == 200 and payload == {"status": "ready"}:
+        if (status == 200 and isinstance(payload, dict) and payload.get("status") == "ready"
+                and payload.get("schema") == "0009_shared_rate_limit"):
             break
         if attempt < 2:
             time.sleep(2)
     else:
         raise RuntimeError("API no preparada: /health/ready")
-    print("API ready: OK")
+    print("API ready y esquema 0009: OK")
+    if expected_commit:
+        revision = payload.get("revision")
+        if not isinstance(revision, str) or not revision.startswith(expected_commit):
+            raise RuntimeError("El commit publicado en la API no coincide con el esperado")
+        print("Commit publicado: OK")
 
-    status, _ = request(web)
-    if status != 200:
-        raise RuntimeError(f"Web no disponible: HTTP {status}")
+    status, html = request(web)
+    if status != 200 or not isinstance(html, str) or "EduMaster.ai" not in html or 'id="root"' not in html:
+        raise RuntimeError(f"Web no disponible o contenido incorrecto: HTTP {status}")
     print("Web: OK")
 
     status, _ = request(f"{api}/api/v1/me")
@@ -76,6 +82,7 @@ def main() -> int:
     parser.add_argument("--api", required=True, help="Origen HTTPS de la API")
     parser.add_argument("--web", required=True, help="Origen HTTPS del frontend")
     parser.add_argument("--token-env", help="Nombre de variable de entorno con token de prueba opcional")
+    parser.add_argument("--expected-commit", help="SHA del commit esperado en Vercel (7 a 64 caracteres hexadecimales)")
     parser.add_argument("--local", action="store_true", help="Permitir HTTP exclusivamente para localhost")
     args = parser.parse_args()
     try:
@@ -84,7 +91,10 @@ def main() -> int:
         token = os.environ.get(args.token_env) if args.token_env else None
         if args.token_env and not token:
             raise ValueError("Variable de token vacía")
-        run(api, web, token)
+        if args.expected_commit and (len(args.expected_commit) < 7 or len(args.expected_commit) > 64
+                                     or any(char not in "0123456789abcdef" for char in args.expected_commit.lower())):
+            raise ValueError("--expected-commit debe ser un SHA hexadecimal de 7 a 64 caracteres")
+        run(api, web, token, args.expected_commit.lower() if args.expected_commit else None)
     except (ValueError, RuntimeError, URLError, TimeoutError) as exc:
         print(f"FALLO: {exc}", file=sys.stderr)
         return 1

@@ -6,7 +6,7 @@ Esta configuración usa **dos proyectos Vercel** que importan el mismo repositor
 
 ## 1. Comprobar antes de publicar
 
-- Ejecuta `cd apps/api; .\.venv\Scripts\python.exe -m scripts.check_supabase` en tu PC. La migración esperada es `0005_audit`; si ya aparece, **no necesitas repetirla**.
+- Antes de publicar esta versión prepara un respaldo externo y aplica `cd apps/api; .\.venv\Scripts\alembic.exe upgrade head` a la base autorizada. Luego ejecuta `.\.venv\Scripts\python.exe -m scripts.check_supabase`: debe indicar `0009_shared_rate_limit`. En Supabase Free no hay respaldo automático.
 - Comprueba que la rama `main` del repositorio en GitHub tiene `apps/api/vercel.json`, `apps/web/vercel.json`, el código de las dos aplicaciones y los cambios de esta guía. Los proyectos de Vercel construyen el commit de GitHub, no los archivos que solo están en tu PC.
 - Elige nombres distintos para los proyectos, por ejemplo `edumaster-ai-api` y `edumaster-ai-web`. Sus dominios de producción reales se muestran en Vercel al crearlos; no los adivines.
 
@@ -31,7 +31,7 @@ Antes del primer despliegue, en **Environment Variables**, configura para **Prod
 | `DATABASE_URL` | Puedes reutilizar la cadena de `apps/api/.env` que ya pasó `scripts.check_supabase` (session pooler, puerto 5432). En producción con más instancias se recomienda **Connect → Transaction pooler** (puerto 6543): cambia `postgresql://` por `postgresql+psycopg://` y agrega `?sslmode=require` al final si no existe. Usa la contraseña de la base codificada como URL, y nunca la pegues en Git ni en el frontend. |
 | `CORS_ORIGINS` | Por ahora, una dirección HTTPS provisional propia que controlarás, por ejemplo el dominio de producción previsto de la web; en el paso 4 se cambia al dominio **real** de Vercel. No uses `*`, `http://localhost` ni una barra final. |
 
-La API usa conexiones de corta vida y desactiva las consultas preparadas cuando corre en Vercel; esto es compatible con el transaction pooler (puerto 6543). También sirve el **session pooler** (puerto 5432) que ya usas localmente; para funciones con muchas instancias Supabase recomienda el transaction pooler. No ejecutes migraciones en cada invocación: ya se comprobó `0005_audit` en Supabase.
+La API usa conexiones de corta vida y desactiva las consultas preparadas cuando corre en Vercel; esto es compatible con el transaction pooler (puerto 6543). También sirve el **session pooler** (puerto 5432) que ya usas localmente; para funciones con muchas instancias Supabase recomienda el transaction pooler. No ejecutes migraciones en cada invocación: verifica `0009_shared_rate_limit` antes de desplegar.
 
 Pulsa **Deploy**. Copia el **dominio de producción** de la API, por ejemplo `https://edumaster-ai-api.vercel.app`. En el navegador verifica:
 
