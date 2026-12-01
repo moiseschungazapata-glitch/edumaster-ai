@@ -7,9 +7,9 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.academic import ActivityInput, AnswerInput, CohortInput, CohortStudentInput, CourseInput, GradeInput, ImportCoursesInput, LessonInput, PathInput, ResourceFileInput, UnitInput, add_activity, add_cohort_student, add_lesson, add_lesson_file, add_unit, course_detail, course_student_progress, create_cohort, create_course, create_path, download_lesson_file, edit_lesson, export_courses, grade_submission, import_courses, lesson_versions, path_versions, progress, publish, publish_path, reissue_certificate, restore_lesson, submit_answer, update_path, verify_certificate
+from app.academic import ActivityInput, AnswerInput, CohortInput, CohortStudentInput, CourseInput, GradeInput, ImportCoursesInput, LessonInput, PathExceptionInput, PathInput, ResourceFileInput, UnitInput, add_activity, add_cohort_student, add_lesson, add_lesson_file, add_unit, assign_path, AssignPathInput, complete_lesson, course_detail, course_student_progress, create_cohort, create_course, create_path, download_lesson_file, edit_lesson, enroll, export_courses, grade_submission, grant_path_exception, import_courses, lesson_versions, path_versions, progress, publish, publish_path, reissue_certificate, restore_lesson, submit_answer, update_path, verify_certificate
 from app.certificate_pdf import render_certificate
-from app.core.models import Activity, Base, Certificate, CohortMember, Course, Enrollment, Institution, Lesson, LessonProgress, Profile
+from app.core.models import Activity, Base, Certificate, CohortMember, Course, Enrollment, Institution, Lesson, LessonProgress, PathException, Profile
 from app.lesson_revisions import CONCISE_CONTENT, COURSE_TITLE, LEAKED_EXAMPLE, LESSON_TITLE
 
 
@@ -133,10 +133,57 @@ def test_academic_completion_and_cohort_rules():
         assert verify_certificate(certificate.verification_code, db)["valid"]
         pdf = render_certificate("Curso de prueba", student.email, certificate.verification_code, certificate.issued_at, "https://example.org/verificar")
         assert pdf.startswith(b"%PDF-1.4") and b"%%EOF" in pdf
+        assert pdf.count(b" re f") > 100  # QR is embedded as vector modules, not just a printed URL.
         old_code = certificate.verification_code
         grade_submission(course_id, upload["id"], GradeInput(score=0), teacher, db)
         assert not verify_certificate(old_code, db)["valid"]
         grade_submission(course_id, upload["id"], GradeInput(score=100), teacher, db)
         assert reissue_certificate(certificate.id, teacher, db)["status"] == "issued"
         assert certificate.verification_code != old_code
+    engine.dispose()
+
+
+def test_assigned_route_enforces_order_and_audits_authorized_exception():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        institution_id = uuid.uuid4()
+        teacher = Profile(id=uuid.uuid4(), institution_id=institution_id, role="teacher", email="teacher@example.org")
+        student = Profile(id=uuid.uuid4(), institution_id=institution_id, role="student", email="student@example.org")
+        admin = Profile(id=uuid.uuid4(), institution_id=institution_id, role="admin", email="admin@example.org")
+        other_student = Profile(id=uuid.uuid4(), institution_id=uuid.uuid4(), role="student", email="other@example.org")
+        regular_student = Profile(id=uuid.uuid4(), institution_id=institution_id, role="student", email="regular@example.org")
+        db.add_all([Institution(id=institution_id, name="Escuela"), Institution(id=other_student.institution_id, name="Otra"), teacher, student, admin, other_student, regular_student])
+        db.commit()
+        first = uuid.UUID(str(create_course(CourseInput(title="Primero"), teacher, db)["id"]))
+        second = uuid.UUID(str(create_course(CourseInput(title="Segundo"), teacher, db)["id"]))
+        first_lesson = uuid.UUID(str(add_lesson(first, LessonInput(title="Inicio", content="Texto"), teacher, db)["id"]))
+        add_lesson(second, LessonInput(title="Siguiente", content="Texto"), teacher, db)
+        publish(first, teacher, db)
+        publish(second, teacher, db)
+        path = uuid.UUID(str(create_path(PathInput(title="Ruta ordenada", course_ids=[first, second]), teacher, db)["id"]))
+        publish_path(path, teacher, db)
+        assign_path(path, AssignPathInput(student_id=student.id), admin, db)
+        assign_path(path, AssignPathInput(student_id=regular_student.id), admin, db)
+        enroll(first, regular_student, db)
+        complete_lesson(first, first_lesson, regular_student, db)
+        assert enroll(second, regular_student, db)["status"] == "enrolled"
+
+        with pytest.raises(HTTPException) as blocked:
+            enroll(second, student, db)
+        assert blocked.value.status_code == 409
+        enroll(first, student, db)
+        with pytest.raises(HTTPException) as still_blocked:
+            enroll(second, student, db)
+        assert still_blocked.value.status_code == 409
+        with pytest.raises(HTTPException) as forbidden:
+            grant_path_exception(path, PathExceptionInput(student_id=student.id, course_id=second, reason="Nivel validado por docente"), teacher, db)
+        assert forbidden.value.status_code == 403
+        with pytest.raises(HTTPException) as outside:
+            grant_path_exception(path, PathExceptionInput(student_id=other_student.id, course_id=second, reason="Nivel validado por docente"), admin, db)
+        assert outside.value.status_code == 404
+        grant_path_exception(path, PathExceptionInput(student_id=student.id, course_id=second, reason="Nivel validado por docente"), admin, db)
+        assert db.scalar(select(PathException).where(PathException.path_id == path, PathException.student_id == student.id)).reason
+        assert enroll(second, student, db)["status"] == "enrolled"
+        complete_lesson(first, first_lesson, student, db)
     engine.dispose()

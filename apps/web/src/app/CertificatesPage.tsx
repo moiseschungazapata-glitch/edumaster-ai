@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiBaseUrl, supabase, type Profile } from './auth';
 
-type Certificate = { id: string; course_title: string; status: string; issued_at: string; student_id: string | null };
+type Certificate = { id: string; course_title: string; status: string; issued_at: string; student_email: string | null };
 
 export async function downloadCertificate(id: string) {
   const session = (await supabase?.auth.getSession())?.data.session;
@@ -47,7 +47,7 @@ export default function CertificatesPage({ profile }: { profile: Profile }) {
     <div className="academic-grid">{items.map(item => <article className="panel academic-panel" key={item.id}>
       <span className="panel-eyebrow">{item.status === 'issued' ? 'CERTIFICADO VIGENTE' : 'CERTIFICADO ANULADO'}</span>
       <h2>{item.course_title}</h2><p>Emitido el {new Date(item.issued_at).toLocaleDateString('es-PE')}</p>
-      {editor && item.student_id && <p>Estudiante: {item.student_id}</p>}
+      {editor && item.student_email && <p>Estudiante: {item.student_email}</p>}
       {item.status === 'issued' && <button className="primary-button" disabled={busy} onClick={() => void downloadCertificate(item.id).catch(e => setError((e as Error).message))}>Descargar PDF</button>}
       {editor && item.status === 'issued' && <button className="outline-button" disabled={busy} onClick={() => void revoke(item.id)}>Anular certificado</button>}
       {editor && item.status === 'revoked' && <button className="outline-button" disabled={busy} onClick={() => void (async () => { setBusy(true); setError(''); try { const token = (await supabase?.auth.getSession())?.data.session?.access_token; const response = await fetch(`${apiBaseUrl}/api/v1/certificates/${item.id}/reissue`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }); if (!response.ok) throw new Error(`No se pudo reemitir (${response.status}).`); await load(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } })()}>Reemitir certificado</button>}

@@ -1,5 +1,6 @@
 """Institution-scoped academic workflows. The client never supplies identity or grades."""
 import json
+import os
 import base64
 import binascii
 import csv
@@ -17,7 +18,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
 from app.core.db import get_db
-from app.core.models import AcademicEvent, Activity, Attempt, Certificate, Cohort, CohortMember, Course, CourseUnit, Enrollment, LearningPath, Lesson, LessonProgress, LessonResource, LessonVersion, PathAssignment, PathCourse, PathVersion, Profile
+from app.core.config import allowed_origins
+from app.core.models import AcademicEvent, Activity, Attempt, Certificate, Cohort, CohortMember, Course, CourseUnit, Enrollment, LearningPath, Lesson, LessonProgress, LessonResource, LessonVersion, PathAssignment, PathCourse, PathException, PathVersion, Profile
 from app.core.security import get_current_profile
 from app.lesson_revisions import lesson_content_for_view
 
@@ -128,6 +130,12 @@ class EnrollCohortInput(BaseModel):
 
 class AssignPathCohortInput(EnrollCohortInput):
     target_at: datetime | None = None
+
+
+class PathExceptionInput(BaseModel):
+    student_id: uuid.UUID
+    course_id: uuid.UUID
+    reason: str = Field(min_length=10, max_length=500)
 
 
 class AssignTeacherInput(BaseModel):
@@ -609,16 +617,22 @@ def enroll(course_id: uuid.UUID, profile: Profile = Depends(get_current_profile)
         raise HTTPException(403, "Solo estudiantes pueden matricularse")
     assigned_paths = list(db.scalars(select(LearningPath).join(PathCourse, PathCourse.path_id == LearningPath.id).join(PathAssignment, PathAssignment.path_id == LearningPath.id).where(PathCourse.course_id == course.id, PathAssignment.student_id == profile.id, LearningPath.published.is_(True))))
     if assigned_paths:
+        def completed(required_id: uuid.UUID) -> bool:
+            enrollment = db.scalar(select(Enrollment).where(Enrollment.student_id == profile.id, Enrollment.course_id == required_id))
+            return bool(enrollment and progress(db, enrollment,
+                list(db.scalars(select(Lesson).where(Lesson.course_id == required_id))),
+                list(db.scalars(select(Activity).where(Activity.course_id == required_id))))["completed"])
+
         def eligible(path: LearningPath) -> bool:
-            for prerequisite_id in json.loads(path.prerequisites_json):
-                if uuid.UUID(prerequisite_id) == course.id:
-                    continue
-                prerequisite = db.scalar(select(Enrollment).where(Enrollment.student_id == profile.id, Enrollment.course_id == uuid.UUID(prerequisite_id)))
-                if prerequisite is None or not progress(db, prerequisite, list(db.scalars(select(Lesson).where(Lesson.course_id == prerequisite.course_id))), list(db.scalars(select(Activity).where(Activity.course_id == prerequisite.course_id))))["completed"]:
-                    return False
-            return True
+            if db.scalar(select(PathException.id).where(PathException.path_id == path.id, PathException.student_id == profile.id, PathException.course_id == course.id)):
+                return True
+            ordered = list(db.scalars(select(PathCourse.course_id).where(PathCourse.path_id == path.id).order_by(PathCourse.position)))
+            required = {uuid.UUID(item) for item in json.loads(path.prerequisites_json)}
+            required.update(ordered[:ordered.index(course.id)])
+            required.discard(course.id)
+            return all(completed(required_id) for required_id in required)
         if not any(eligible(path) for path in assigned_paths):
-            raise HTTPException(409, "Completa los cursos prerrequisito de tu ruta antes de matricularte")
+            raise HTTPException(409, "Completa los cursos anteriores y prerrequisitos de tu ruta, o solicita una excepcion autorizada")
     if course.starts_at and course.starts_at.replace(tzinfo=course.starts_at.tzinfo or timezone.utc) > datetime.now(timezone.utc):
         raise HTTPException(409, "El curso aún no está abierto")
     if course.ends_at and course.ends_at.replace(tzinfo=course.ends_at.tzinfo or timezone.utc) < datetime.now(timezone.utc):
@@ -804,7 +818,9 @@ def paths(profile: Profile = Depends(get_current_profile), db: Session = Depends
                 if not progress(db, prerequisite, prerequisite_lessons, prerequisite_activities)["completed"]:
                     prerequisites_met = False
                     break
-        result.append({"id": path.id, "title": path.title, "description": path.description, "objective": path.objective, "prerequisite_ids": json.loads(path.prerequisites_json), "prerequisites_met": prerequisites_met, "duration_hours": path.duration_hours, "published": path.published, "courses": [summary(db, course, profile) for course in visible], "assigned_student_ids": assigned, "assigned_to_me": bool(mine), "target_at": mine.target_at if mine else None, "percent": round(100 * done / len(visible)) if mine and visible else 0})
+        exceptions = [{"student_id": item.student_id, "course_id": item.course_id, "reason": item.reason, "granted_at": item.granted_at}
+                      for item in db.scalars(select(PathException).where(PathException.path_id == path.id))] if profile.role in {"superadmin", "admin", "coordinator"} else []
+        result.append({"id": path.id, "title": path.title, "description": path.description, "objective": path.objective, "prerequisite_ids": json.loads(path.prerequisites_json), "prerequisites_met": prerequisites_met, "duration_hours": path.duration_hours, "published": path.published, "courses": [summary(db, course, profile) for course in visible], "assigned_student_ids": assigned, "assigned_to_me": bool(mine), "target_at": mine.target_at if mine else None, "percent": round(100 * done / len(visible)) if mine and visible else 0, "exceptions": exceptions})
     return result
 
 
@@ -1056,6 +1072,34 @@ def assign_path(path_id: uuid.UUID, data: AssignPathInput, profile: Profile = De
     return {"status": "assigned"}
 
 
+@router.post("/paths/{path_id}/exceptions", status_code=201)
+def grant_path_exception(path_id: uuid.UUID, data: PathExceptionInput, profile: Profile = Depends(get_current_profile), db: Session = Depends(get_db)):
+    if profile.role not in {"superadmin", "admin", "coordinator"}:
+        raise HTTPException(403, "Solo la coordinacion puede autorizar excepciones")
+    path = db.get(LearningPath, path_id)
+    if path is None or path.institution_id != institution(profile):
+        raise HTTPException(404, "Ruta no encontrada")
+    student = db.get(Profile, data.student_id)
+    if student is None or student.institution_id != path.institution_id or student.role != "student":
+        raise HTTPException(404, "Estudiante no encontrado")
+    if not db.scalar(select(PathAssignment.id).where(PathAssignment.path_id == path_id, PathAssignment.student_id == student.id)):
+        raise HTTPException(409, "Primero asigna esta ruta al estudiante")
+    if not db.scalar(select(PathCourse.id).where(PathCourse.path_id == path_id, PathCourse.course_id == data.course_id)):
+        raise HTTPException(404, "Curso no encontrado en la ruta")
+    if len(data.reason.strip()) < 10:
+        raise HTTPException(422, "Explica el motivo de la excepcion")
+    if db.scalar(select(PathException.id).where(PathException.path_id == path_id, PathException.student_id == student.id, PathException.course_id == data.course_id)):
+        raise HTTPException(409, "La excepcion ya existe")
+    db.add(PathException(path_id=path_id, student_id=student.id, course_id=data.course_id, granted_by=profile.id, reason=data.reason.strip()))
+    record(db, profile, "path_exception_granted", data.course_id)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "La excepcion ya existe") from exc
+    return {"status": "granted"}
+
+
 def certificate_for_user(db: Session, profile: Profile, certificate_id: uuid.UUID):
     row = db.execute(select(Certificate, Enrollment, Course).join(Enrollment, Certificate.enrollment_id == Enrollment.id).join(Course, Enrollment.course_id == Course.id).where(Certificate.id == certificate_id, Course.institution_id == institution(profile))).first()
     if row is None:
@@ -1070,12 +1114,12 @@ def certificate_for_user(db: Session, profile: Profile, certificate_id: uuid.UUI
 
 @router.get("/certificates")
 def list_certificates(profile: Profile = Depends(get_current_profile), db: Session = Depends(get_db)):
-    stmt = select(Certificate, Enrollment, Course).join(Enrollment, Certificate.enrollment_id == Enrollment.id).join(Course, Enrollment.course_id == Course.id).where(Course.institution_id == institution(profile)).order_by(Certificate.issued_at.desc())
+    stmt = select(Certificate, Enrollment, Course, Profile).join(Enrollment, Certificate.enrollment_id == Enrollment.id).join(Course, Enrollment.course_id == Course.id).join(Profile, Enrollment.student_id == Profile.id).where(Course.institution_id == institution(profile)).order_by(Certificate.issued_at.desc())
     if profile.role == "student":
         stmt = stmt.where(Enrollment.student_id == profile.id)
     elif profile.role == "teacher":
         stmt = stmt.where(Course.teacher_id == profile.id)
-    return [{"id": certificate.id, "course_id": course.id, "course_title": course.title, "status": certificate.status, "issued_at": certificate.issued_at, "student_id": enrollment.student_id if profile.role in EDITORS else None} for certificate, enrollment, course in db.execute(stmt)]
+    return [{"id": certificate.id, "course_id": course.id, "course_title": course.title, "status": certificate.status, "issued_at": certificate.issued_at, "student_email": student.email if profile.role in EDITORS else None} for certificate, _, course, student in db.execute(stmt)]
 
 
 @router.post("/courses/{course_id}/certificate", status_code=201)
@@ -1104,7 +1148,11 @@ def download_certificate(certificate_id: uuid.UUID, request: Request, profile: P
     record(db, profile, "certificate_downloaded", course.id)
     db.commit()
     student = db.get(Profile, enrollment.student_id)
-    verification_url = f"{str(request.base_url).rstrip('/')}/verify/{certificate.verification_code}"
+    public_origin = os.getenv("PUBLIC_WEB_URL", "").rstrip("/")
+    if not public_origin:
+        origins = allowed_origins()
+        public_origin = origins[0].rstrip("/") if origins else str(request.base_url).rstrip("/")
+    verification_url = f"{public_origin}/verify/{certificate.verification_code}"
     return Response(render_certificate(course.title, student.email, certificate.verification_code, certificate.issued_at, verification_url, course.certificate_heading, course.certificate_signatory), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="certificado-{certificate.id}.pdf"', "Cache-Control": "no-store"})
 
 

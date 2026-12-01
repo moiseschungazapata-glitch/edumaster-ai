@@ -180,3 +180,9 @@ Prueba con dos cuentas: como estudiante, pulsa **Buscar sugerencias**; como doce
 ## Fase 7: endurecimiento
 
 Los controles de auditoría, límite local de solicitudes y cabeceras de seguridad se describen junto con las pruebas de aceptación y recuperación en [la guía de fase 7](docs/phase7.md). Aplica la migración `0005_audit` con `alembic upgrade head` en tu entorno de pruebas antes de iniciar la API actualizada. La fase no se considera aceptada hasta completar los ensayos en staging y resolver las dependencias de datos reales e IA de las fases anteriores.
+
+# Actualizacion del nucleo academico (migracion 0007)
+
+Antes de desplegar esta version, ejecuta `alembic upgrade head` en la API. La migracion `0007_path_exceptions` agrega excepciones justificadas para cursos de rutas asignadas. La matricula de esas rutas respeta el orden de los cursos y los prerrequisitos; solo administradores y coordinadores de la institucion pueden autorizar una excepcion para un estudiante y curso concretos. La razon queda guardada y la accion se audita.
+
+El PDF de los certificados incluye un QR que abre el verificador publico. Configura `PUBLIC_WEB_URL` con el origen HTTPS de la web cuando la API y el frontend tienen dominios distintos. La generacion requiere instalar las dependencias actualizadas de `apps/api/pyproject.toml`. Los cambios academicos de la migracion `0006_academic_completion` tambien se aplican con `alembic upgrade head` si el entorno aun no los tiene.

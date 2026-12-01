@@ -39,6 +39,11 @@ def validate_production_settings() -> None:
     url = supabase_url()
     parsed_db = urlparse(database_url())
     origins = allowed_origins()
+    public_web = os.getenv("PUBLIC_WEB_URL", "")
+    if public_web:
+        public_url = urlparse(public_web)
+        if public_url.scheme != "https" or not public_url.hostname or public_url.path not in {"", "/"} or public_url.query or public_url.fragment or public_url.username or public_url.password:
+            raise RuntimeError("PUBLIC_WEB_URL debe ser un origen HTTPS sin ruta ni credenciales")
     if not url.startswith("https://"):
         raise RuntimeError("SUPABASE_URL debe usar HTTPS en producción")
     if not parsed_db.hostname or not parsed_db.username or not parsed_db.password:
