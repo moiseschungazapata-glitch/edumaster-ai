@@ -81,10 +81,11 @@ export default function GuidancePage({ section, profile, onNavigate }: {
       <span className="panel-eyebrow">ORIENTACIÓN ACADÉMICA · {student ? 'ESTUDIANTE' : 'REVISIÓN DOCENTE'}</span>
       <h2>{section === 'tutor' ? 'Guía de aprendizaje' : student ? 'Tus sugerencias' : 'Sugerencias para revisar'}</h2>
       <p>La guía consulta tus matrículas, lecciones y evaluaciones reales. Las sugerencias de próximos cursos requieren revisión docente. El modelo neuronal externo aún no está autorizado para predecir resultados de estudiantes de EduMaster.</p>
+      {section === 'tutor' && <p>Para explicar conceptos generales, si la IA está habilitada, se enviará tu pregunta a Cloudflare. No escribas nombres, correos ni información personal en ella. Tu perfil y tus calificaciones no se envían.</p>}
       {student && section === 'recommendations' && <button className="primary-button" disabled={busy}
         onClick={() => void run(() => request('/recommendations/refresh', 'POST'))}>Buscar sugerencias</button>}
       {section === 'tutor' && student && <form className="guidance-question" onSubmit={ask}>
-        <label htmlFor="guidance-question">Pregunta por tu progreso, evaluaciones o qué estudiar después</label>
+        <label htmlFor="guidance-question">Pregunta por tu progreso, evaluaciones o pide que te explique un concepto</label>
         <div><input id="guidance-question" value={question} minLength={2} maxLength={500}
           onChange={e => setQuestion(e.target.value)} placeholder="¿Qué curso puedo seguir?" required/>
           <button className="primary-button" disabled={busy}>Consultar</button></div>
@@ -94,7 +95,7 @@ export default function GuidancePage({ section, profile, onNavigate }: {
         </div>
       </form>}
       {answer && section === 'tutor' && <div className="academic-message" role="status">
-        <strong>Orientación basada en datos</strong><p>{answer.answer}</p><small>{answer.explanation}</small>
+        <strong>{answer.source === 'cloudflare-workers-ai' ? 'Explicación generada por IA' : 'Orientación basada en datos'}</strong><p>{answer.answer}</p><small>{answer.explanation}</small>
         {answer.course_id && <p><button className="text-link" onClick={() => onNavigate('courses')}>Ir a cursos →</button></p>}
       </div>}
       {section === 'tutor' && student && <button className="text-link"

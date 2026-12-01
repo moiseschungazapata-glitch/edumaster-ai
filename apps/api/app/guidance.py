@@ -18,6 +18,7 @@ from app.core.db import get_db
 from app.core.models import Activity, Attempt, Course, Enrollment, Lesson, LessonProgress, Profile, Recommendation
 from app.core.security import get_current_profile
 from app.audit import record as audit_record
+from app.ai_tutor import explain as explain_with_ai
 
 router = APIRouter(prefix="/guidance", tags=["guidance"])
 REVIEWERS = {"superadmin", "admin", "coordinator", "teacher"}
@@ -325,6 +326,13 @@ def guided_answer(data: TutorInput, profile: Profile = Depends(get_current_profi
     context = _student_course_context(db, profile, data.question)
     if context is not None:
         return {**context, "source": SOURCE, "model_version": None}
+    question = "".join(letter for letter in unicodedata.normalize("NFKD", data.question.casefold())
+                       if not unicodedata.combining(letter))
+    if any(word in question for word in ("explica", "explicame", "define", "que es", "como funciona", "ayudame a entender")):
+        explanation = explain_with_ai(data.question)
+        if explanation:
+            return {"answer": explanation, "source": "cloudflare-workers-ai", "model_version": None,
+                    "course_id": None, "explanation": "Explicación general generada por IA. No utiliza tu perfil, notas ni progreso y puede contener errores."}
     if not any(word in data.question.lower() for word in
                ("curso", "estudi", "recomend", "progreso", "seguir", "aprender")):
         return {"answer": "Solo puedo orientar sobre tus cursos y sugerencias revisadas. Para otras preguntas, consulta a tu docente.",

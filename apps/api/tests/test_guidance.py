@@ -60,6 +60,16 @@ def test_guidance_lifecycle_review_feedback_and_tenant_boundary():
             assert progress_answer["course_id"] == str(course_id)
             assert "0 de 1 lecciones" in progress_answer["answer"]
             assert "predicción" in progress_answer["explanation"]
+            from app import guidance
+            original_explain = guidance.explain_with_ai
+            guidance.explain_with_ai = lambda question: "Es la conversión de luz en energía química." if "fotosíntesis" in question else None
+            try:
+                concept = client.post("/api/v1/guidance/tutor", json={"question": "Explícame la fotosíntesis"}).json()
+                assert concept["source"] == "cloudflare-workers-ai"
+                assert "luz" in concept["answer"] and concept["course_id"] is None
+                assert "no utiliza tu perfil" in concept["explanation"].lower()
+            finally:
+                guidance.explain_with_ai = original_explain
             current["id"] = outsider
             other_progress = client.post("/api/v1/guidance/tutor", json={"question": "¿Cuál es mi progreso?"}).json()
             assert other_progress["course_id"] is None
