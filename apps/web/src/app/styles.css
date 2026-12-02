@@ -342,6 +342,8 @@ html[data-edumaster-theme='light'] body{background:#eaf3fd}.theme-light{color:#1
 .theme-light .live-line-grid line { stroke: #a9c5d9; }.theme-light .live-line-grid text,.theme-light .live-line-date,.theme-light .live-line-empty { fill: #456985; }.theme-light .live-line-dot { fill: #f5fbff; }
 .analytics-page { display: grid; gap: 20px; }
 .analytics-page .live-filters { margin-top: 18px; justify-content: flex-start; flex-wrap: wrap; }
+.analytics-export-hint { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.analytics-export-hint strong { color: var(--cyan); }
 .analytics-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .analytics-metrics .academic-panel { margin: 0; }
 .analytics-metrics h2 { margin: 12px 0 0; color: #48cde9; }

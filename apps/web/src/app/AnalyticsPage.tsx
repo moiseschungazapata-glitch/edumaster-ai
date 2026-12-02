@@ -34,7 +34,7 @@ export default function AnalyticsPage() {
   const [data, setData] = useState<Report | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<'csv' | 'xlsx' | 'pdf' | null>(null);
   const path = `?days=${days}${courseId ? `&course_id=${encodeURIComponent(courseId)}` : ''}${cohortId ? `&cohort_id=${encodeURIComponent(cohortId)}` : ''}`;
   const reload = useCallback(async (signal?: AbortSignal) => {
     const response = await authorizedFetch(`/report${path}`, signal);
@@ -52,7 +52,7 @@ export default function AnalyticsPage() {
   }, [reload]);
 
   const exportData = async (format: 'csv' | 'xlsx' | 'pdf') => {
-    setExporting(true); setError('');
+    setExporting(format); setError('');
     try {
       const response = await authorizedFetch(`/export.${format}${path}`);
       const blob = await response.blob();
@@ -61,7 +61,7 @@ export default function AnalyticsPage() {
       link.href = url; link.download = `edumaster-analytics.${format}`; link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { setError((e as Error).message); }
-    finally { setExporting(false); }
+    finally { setExporting(null); }
   };
   const title = new Map(data?.courses.map(c => [c.id, c.title]) ?? []);
   return <div className="analytics-page">
@@ -81,12 +81,13 @@ export default function AnalyticsPage() {
           {data?.cohorts.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}
         </select></label>
         <button className="outline-button" disabled={loading} onClick={() => { setLoading(true); void reload().catch(e => setError((e as Error).message)).finally(() => setLoading(false)); }}>Actualizar</button>
-        <button className="primary-button" disabled={!data || loading || exporting || Boolean(error)} onClick={() => void exportData('csv')}>
-          {exporting ? 'Preparando…' : 'Descargar CSV'}
+        <button className="primary-button" disabled={!data || loading || Boolean(exporting) || Boolean(error)} onClick={() => void exportData('xlsx')}>
+          {exporting === 'xlsx' ? 'Preparando Excel…' : 'Descargar Excel con diseño (.xlsx)'}
         </button>
-        <button className="outline-button" disabled={!data || loading || exporting || Boolean(error)} onClick={() => void exportData('xlsx')}>Descargar XLSX</button>
-        <button className="outline-button" disabled={!data || loading || exporting || Boolean(error)} onClick={() => void exportData('pdf')}>Descargar PDF</button>
+        <button className="outline-button" disabled={!data || loading || Boolean(exporting) || Boolean(error)} onClick={() => void exportData('pdf')}>{exporting === 'pdf' ? 'Preparando PDF…' : 'Descargar PDF'}</button>
+        <button className="outline-button" disabled={!data || loading || Boolean(exporting) || Boolean(error)} onClick={() => void exportData('csv')}>{exporting === 'csv' ? 'Preparando CSV…' : 'Datos CSV (.csv)'}</button>
       </div>
+      <p className="analytics-export-hint">Para abrirlo en Excel, descarga el archivo <strong>.xlsx</strong>: incluye diseño, filtros y resumen. El CSV es texto para importar datos y se abre sin formato.</p>
       {loading && <p role="status">Cargando analítica…</p>}
       {error && <p role="alert" className="academic-message academic-error">{error}</p>}
     </section>
