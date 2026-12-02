@@ -2,10 +2,9 @@
 import io
 import csv
 import unicodedata
-import zipfile
-from html import escape
 
 from app.dataset import FIELDS
+from app.xlsx_export import styled_xlsx_bytes as xlsx_bytes
 
 
 def report_csv_bytes(data):
@@ -18,47 +17,6 @@ def report_csv_bytes(data):
                          "filter_course_id": data["filters"]["course_id"] or "",
                          "filter_cohort_id": data["filters"]["cohort_id"] or "", **row})
     return output.getvalue().encode("utf-8")
-
-
-def _table(data):
-    context = [["EduMaster.ai", "Reporte academico agregado"],
-               ["Generado UTC", data["generated_at"]],
-               ["Periodo (dias)", data["period_days"]],
-               ["Curso", data["filters"]["course_id"] or "Todos"],
-               ["Cohorte", data["filters"]["cohort_id"] or "Todas"],
-               ["Version SHA-256", data["version"]],
-               ["Origen", data["source"]], []]
-    context += [[name, value] for name, value in data["indicators"].items()]
-    context += [[], FIELDS]
-    context += [[row[field] for field in FIELDS] for row in data["rows"]]
-    return context
-
-
-def xlsx_bytes(data):
-    table = _table(data)
-    def cell(value, column, row):
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return f'<c r="{column}{row}"><v>{value}</v></c>'
-        safe = escape(str(value if value is not None else ""), quote=False)
-        return f'<c r="{column}{row}" t="inlineStr"><is><t>{safe}</t></is></c>'
-    sheet = ''.join('<row r="%s">%s</row>' % (index, ''.join(
-        cell(value, chr(65 + col), index) for col, value in enumerate(values)))
-        for index, values in enumerate(table, 1))
-    xml = ('<?xml version="1.0" encoding="UTF-8"?>'
-           '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-           f'<sheetData>{sheet}</sheetData></worksheet>')
-    package = {
-        '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
-        '_rels/.rels': '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
-        'xl/workbook.xml': '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Analitica" sheetId="1" r:id="rId1"/></sheets></workbook>',
-        'xl/_rels/workbook.xml.rels': '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
-        'xl/worksheets/sheet1.xml': xml,
-    }
-    result = io.BytesIO()
-    with zipfile.ZipFile(result, 'w', zipfile.ZIP_DEFLATED) as archive:
-        for name, content in package.items():
-            archive.writestr(name, content.encode('utf-8'))
-    return result.getvalue()
 
 
 def _pdf_text(value):
