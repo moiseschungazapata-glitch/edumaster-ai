@@ -58,6 +58,7 @@ export default function GuidancePage({ section, profile, onNavigate }: {
   const [busy, setBusy] = useState(false);
   const [question, setQuestion] = useState('');
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [recommendationView, setRecommendationView] = useState<'active' | 'history'>('active');
   const [turns, setTurns] = useState<TutorTurn[]>([]);
   const [tutorStatus, setTutorStatus] = useState<'checking' | 'configured' | 'disabled' | 'unavailable'>('checking');
   const reload = useCallback(async () => {
@@ -101,6 +102,11 @@ export default function GuidancePage({ section, profile, onNavigate }: {
         ? 'La API tardó demasiado en responder. Inténtalo de nuevo.' : (e as Error).message))
       .finally(() => setBusy(false));
   };
+  const activeItems = items.filter(item => ['new', 'accepted'].includes(item.status) && new Date(item.expires_at).getTime() > Date.now());
+  const historyItems = items.filter(item => !activeItems.includes(item));
+  const visibleItems = recommendationView === 'active' ? activeItems : historyItems;
+  const waitingCount = activeItems.filter(item => item.review_status === 'pending').length;
+  const approvedCount = activeItems.filter(item => item.review_status === 'approved').length;
   if (!student && !['teacher', 'coordinator', 'admin', 'superadmin'].includes(profile.role)) {
     return <p role="alert">Esta sección requiere una cuenta académica autorizada.</p>;
   }
@@ -145,64 +151,62 @@ export default function GuidancePage({ section, profile, onNavigate }: {
     </div>
   </div>;
   return <div className="guidance-page">
-    <section className="panel academic-panel">
-      <span className="panel-eyebrow">ORIENTACIÓN ACADÉMICA · {student ? 'ESTUDIANTE' : 'REVISIÓN DOCENTE'}</span>
-      <h2>{student ? 'Tus sugerencias' : 'Sugerencias para revisar'}</h2>
-      <p>La guía consulta tus matrículas, lecciones y evaluaciones reales. Las sugerencias de próximos cursos requieren revisión docente. El modelo neuronal externo aún no está autorizado para predecir resultados de estudiantes de EduMaster.</p>
-      {student && section === 'recommendations' && <button className="primary-button" disabled={busy}
-        onClick={() => void run(() => request('/recommendations/refresh', 'POST'))}>Buscar sugerencias</button>}
-      {loading && <p role="status">Cargando sugerencias…</p>}
-      {error && <div role="alert" className="academic-message academic-error">{error}</div>}
-    </section>
-    {section === 'recommendations' && <>
-      {!student && summary && <div className="panel academic-panel">
-        Revisadas y activas: {summary.accepted} · Marcadas útiles: {summary.useful} · Total mostrado: {summary.total}.
-      </div>}
-      <div className="academic-grid">
-        {items.map(item => <article className="panel academic-panel" key={item.id}>
-          <span className="panel-eyebrow">{item.source} · {item.course_title}</span>
-          <h2>{item.rationale}</h2>
-          <p><strong>Evidencia:</strong> {item.evidence}</p>
-          <p><strong>Posible beneficio:</strong> {item.expected_impact}</p>
-          <p>{statusText[item.status] || item.status} · {reviewText[item.review_status] || item.review_status}</p>
-          <small>Creada: {new Date(item.created_at).toLocaleString('es-PE')} · Vence: {new Date(item.expires_at).toLocaleDateString('es-PE')}</small>
-          {item.review_note && <p>Nota docente: {item.review_note}</p>}
-          {!student && <small>Estudiante: {item.student_id?.slice(0, 8)}…</small>}
-          <div className="guidance-actions">
-            {!student && item.review_status === 'pending' && item.status === 'new' && <>
-              <label className="guidance-review-note">Nota de revisión (opcional)
-                <textarea value={reviewNotes[item.id] || ''} maxLength={500}
-                  onChange={e => setReviewNotes(old => ({ ...old, [item.id]: e.target.value }))}/>
-              </label>
-              <button className="primary-button" disabled={busy} onClick={() => void run(() =>
-                request(`/reviews/${item.id}`, 'POST', { decision: 'approve', note: reviewNotes[item.id] || '' }))}>Aprobar</button>
-              <button className="outline-button" disabled={busy} onClick={() => void run(() =>
-                request(`/reviews/${item.id}`, 'POST', { decision: 'reject', note: reviewNotes[item.id] || '' }))}>Descartar</button>
-            </>}
-            {student && item.review_status === 'approved' && item.status === 'new' && <>
-              <button className="primary-button" disabled={busy} onClick={() => void run(() =>
-                request(`/recommendations/${item.id}/action`, 'POST', { action: 'accept' }))}>Aceptar</button>
-              <button className="outline-button" disabled={busy} onClick={() => void run(() =>
-                request(`/recommendations/${item.id}/action`, 'POST', { action: 'discard' }))}>Descartar</button>
-            </>}
-            {student && item.status === 'accepted' && <>
-              <button className="outline-button" disabled={busy} onClick={() => void run(() =>
-                request(`/recommendations/${item.id}/action`, 'POST', { action: 'complete' }))}>Marcar realizada</button>
-            </>}
-            {student && ['accepted', 'completed'].includes(item.status) && item.review_status === 'approved' && <>
-              <button className="text-link" disabled={busy} onClick={() => void run(() =>
-                request(`/recommendations/${item.id}/feedback`, 'POST', { useful: true }))}>Fue útil</button>
-              <button className="text-link" disabled={busy} onClick={() => void run(() =>
-                request(`/recommendations/${item.id}/feedback`, 'POST', { useful: false }))}>No fue útil</button>
-              {item.feedback_useful !== null && <small>Tu opinión: {item.feedback_useful ? 'útil' : 'no útil'}</small>}
-            </>}
-          </div>
-        </article>)}
+    <section className="guidance-hero" aria-labelledby="guidance-title">
+      <div className="guidance-hero-copy">
+        <span className="panel-eyebrow">ORIENTACIÓN ACADÉMICA · {student ? 'ESTUDIANTE' : 'REVISIÓN DOCENTE'}</span>
+        <h2 id="guidance-title">{student ? 'Tu siguiente paso, con contexto.' : 'Sugerencias para revisar.'}</h2>
+        <p>{student ? 'Revisa oportunidades basadas en tus cursos y tu avance registrado. Un docente valida las sugerencias antes de que puedas aceptarlas.' : 'Evalúa las sugerencias generadas a partir de matrículas, lecciones y evaluaciones registradas antes de que lleguen al estudiante.'}</p>
+        <div className="guidance-hero-actions">
+          {student && <button className="primary-button" disabled={busy || loading} onClick={() => void run(() => request('/recommendations/refresh', 'POST'))}>{busy ? 'Actualizando…' : 'Actualizar sugerencias'}</button>}
+          <span>Basado en datos académicos · Revisión humana</span>
+        </div>
       </div>
-      {!loading && !items.length && <div className="panel academic-panel">
-        {student ? 'Aún no tienes sugerencias. Pulsa «Buscar sugerencias» para revisar tus cursos.'
-          : 'No hay sugerencias de tus cursos pendientes de revisión.'}
-      </div>}
-    </>}
+      <div className="guidance-hero-visual" aria-hidden="true"><span>01</span><i/><span>02</span><i/><span>03</span><small>DATOS · SUGERENCIA · REVISIÓN</small></div>
+    </section>
+    {error && <div role="alert" className="academic-message academic-error">{error}</div>}
+    <section className="guidance-overview" aria-label="Resumen de recomendaciones">
+      <div><span>Vigentes</span><strong>{activeItems.length}</strong><small>Opciones actuales</small></div>
+      <div><span>{student ? 'En revisión' : 'Por revisar'}</span><strong>{waitingCount}</strong><small>Esperan validación</small></div>
+      <div><span>Aprobadas</span><strong>{approvedCount}</strong><small>Validadas por docente</small></div>
+      {!student && summary && <div><span>Marcadas útiles</span><strong>{summary.useful}</strong><small>Opiniones recibidas</small></div>}
+    </section>
+    <section className="guidance-collection" aria-labelledby="guidance-list-title">
+      <div className="guidance-collection-head"><div><span className="panel-eyebrow">PLAN DE APRENDIZAJE</span><h3 id="guidance-list-title">{recommendationView === 'active' ? 'Sugerencias vigentes' : 'Historial de sugerencias'}</h3><p>{recommendationView === 'active' ? 'Cada tarjeta explica el motivo y el próximo paso disponible.' : 'Sugerencias completadas, descartadas o vencidas.'}</p></div>
+        <div className="guidance-tabs" role="group" aria-label="Filtrar sugerencias"><button type="button" aria-pressed={recommendationView === 'active'} onClick={() => setRecommendationView('active')}>Vigentes <span>{activeItems.length}</span></button><button type="button" aria-pressed={recommendationView === 'history'} onClick={() => setRecommendationView('history')}>Historial <span>{historyItems.length}</span></button></div>
+      </div>
+      {loading ? <div className="guidance-empty" role="status">Cargando sugerencias…</div> : visibleItems.length ? <div className="guidance-list">
+        {visibleItems.map((item, index) => {
+          const active = recommendationView === 'active';
+          const expired = item.status === 'expired' || (['new', 'accepted'].includes(item.status) && new Date(item.expires_at).getTime() <= Date.now());
+          const status = expired ? 'Vencida' : ['completed', 'discarded'].includes(item.status) ? statusText[item.status] : reviewText[item.review_status] || item.review_status;
+          return <article className={`guidance-card${active ? '' : ' guidance-card--history'}`} key={item.id}>
+            <div className="guidance-card-rail"><span>{String(index + 1).padStart(2, '0')}</span><i/></div>
+            <div className="guidance-card-content">
+              <div className="guidance-card-top"><span className="guidance-course">{item.course_title}</span><span className={`guidance-state guidance-state--${expired ? 'expired' : item.review_status}`}>{status}</span></div>
+              <h4>{item.rationale}</h4>
+              <div className="guidance-facts"><div><span>POR QUÉ APARECE</span><p>{item.evidence}</p></div><div><span>QUÉ PODRÍAS CONSEGUIR</span><p>{item.expected_impact}</p></div></div>
+              {item.review_note && <p className="guidance-note"><strong>Nota docente:</strong> {item.review_note}</p>}
+              <div className="guidance-card-bottom"><div className="guidance-meta"><span>{statusText[item.status] || item.status}</span><span>{expired ? 'Venció' : 'Vence'} el {new Date(item.expires_at).toLocaleDateString('es-PE')}</span>{!student && <span>Estudiante {item.student_id?.slice(0, 8)}…</span>}</div>
+                {active && student && <button type="button" className="text-link" onClick={() => onNavigate('courses')}>Ver cursos →</button>}
+              </div>
+              {(active || student && item.status === 'completed' && item.review_status === 'approved') && <div className="guidance-actions">
+                {!student && item.review_status === 'pending' && item.status === 'new' && <>
+                  <label className="guidance-review-note">Nota de revisión (opcional)<textarea value={reviewNotes[item.id] || ''} maxLength={500} onChange={e => setReviewNotes(old => ({ ...old, [item.id]: e.target.value }))}/></label>
+                  <button className="primary-button" disabled={busy} onClick={() => void run(() => request(`/reviews/${item.id}`, 'POST', { decision: 'approve', note: reviewNotes[item.id] || '' }))}>Aprobar</button>
+                  <button className="outline-button" disabled={busy} onClick={() => void run(() => request(`/reviews/${item.id}`, 'POST', { decision: 'reject', note: reviewNotes[item.id] || '' }))}>Descartar</button>
+                </>}
+                {student && item.review_status === 'approved' && item.status === 'new' && <>
+                  <button className="primary-button" disabled={busy} onClick={() => void run(() => request(`/recommendations/${item.id}/action`, 'POST', { action: 'accept' }))}>Aceptar sugerencia</button>
+                  <button className="outline-button" disabled={busy} onClick={() => void run(() => request(`/recommendations/${item.id}/action`, 'POST', { action: 'discard' }))}>Descartar</button>
+                </>}
+                {student && item.status === 'accepted' && <button className="outline-button" disabled={busy} onClick={() => void run(() => request(`/recommendations/${item.id}/action`, 'POST', { action: 'complete' }))}>Marcar realizada</button>}
+                {student && ['accepted', 'completed'].includes(item.status) && item.review_status === 'approved' && <><span className="guidance-feedback-label">¿Te sirvió?</span><button className="text-link" disabled={busy} aria-pressed={item.feedback_useful === true} onClick={() => void run(() => request(`/recommendations/${item.id}/feedback`, 'POST', { useful: true }))}>Sí</button><button className="text-link" disabled={busy} aria-pressed={item.feedback_useful === false} onClick={() => void run(() => request(`/recommendations/${item.id}/feedback`, 'POST', { useful: false }))}>No</button></>}
+              </div>}
+            </div>
+          </article>;
+        })}
+      </div> : <div className="guidance-empty"><span aria-hidden="true">✦</span><strong>{recommendationView === 'history' ? 'Todavía no hay historial' : 'No hay sugerencias vigentes'}</strong><p>{recommendationView === 'history' ? 'Aquí aparecerán las sugerencias completadas, descartadas y vencidas.' : student ? 'Actualiza tus sugerencias para consultar tus próximos pasos.' : 'Las nuevas sugerencias pendientes de revisión aparecerán aquí.'}</p></div>}
+    </section>
+    <p className="guidance-disclaimer">Las sugerencias se basan en reglas y actividad académica registrada. El modelo neuronal externo no interviene en estas decisiones.</p>
   </div>;
 }
