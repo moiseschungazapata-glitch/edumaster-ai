@@ -9,7 +9,8 @@ import re
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-MODEL = "@cf/google/gemma-4-26b-a4b-it"
+# Instruct text model: short academic answers do not spend the completion budget on reasoning.
+MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct"
 logger = logging.getLogger("edumaster.ai_tutor")
 
 
@@ -46,9 +47,13 @@ def explain(question: str) -> str | None:
     try:
         with urlopen(request, timeout=28) as response:
             result = json.loads(response.read(20000))
-        answer = result["choices"][0]["message"]["content"]
+        choice = result["choices"][0]
+        answer = choice["message"]["content"]
+        if isinstance(answer, list):
+            answer = "\n".join(part.get("text", "") for part in answer if isinstance(part, dict))
         if isinstance(answer, str) and answer.strip():
             return answer.strip()[:3000]
+        logger.warning("Cloudflare Workers AI returned empty content; finish_reason=%s", choice.get("finish_reason"))
         raise CloudflareAIError("Cloudflare devolvió una respuesta vacía. Inténtalo de nuevo.")
     except HTTPError as error:
         logger.warning("Cloudflare Workers AI failed with HTTP %s", error.code)

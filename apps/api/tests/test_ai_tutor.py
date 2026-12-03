@@ -38,6 +38,7 @@ def test_ai_sends_question_only_and_handles_quota(monkeypatch):
     assert ai_tutor.explain("Explica la fotosíntesis") == "La fotosíntesis convierte luz en energía."
     request, timeout = sent[0]
     payload = json.loads(request.data)
+    assert payload["model"] == "@cf/mistralai/mistral-small-3.1-24b-instruct"
     assert payload["messages"][-1] == {"role": "user", "content": "Explica la fotosíntesis"}
     assert "student_id" not in request.data.decode()
     assert request.get_header("Authorization") == "Bearer secret"
