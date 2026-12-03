@@ -169,7 +169,7 @@ html[data-edumaster-theme='light'] body{background:#eaf3fd}.theme-light{color:#1
 
 .academic-modal-backdrop { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 24px; background: #020a16c7; backdrop-filter: blur(10px); animation: academicFade .18s ease-out both; }
 .academic-modal { width: min(560px, 100%); max-height: min(820px, calc(100vh - 48px)); overflow: hidden; border: 1px solid #385873; border-radius: 15px; background: linear-gradient(155deg,#0d2035,#0a192b); color: #e8f2fa; box-shadow: 0 28px 90px #000b, inset 0 1px 0 #9ddcff24; animation: academicDialog .22s ease-out both; }
-.academic-modal--large { width: min(780px, 100%); }
+.academic-modal--large { width: min(960px, 100%); }
 .academic-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 23px 24px 18px; border-bottom: 1px solid #263e54; }
 .academic-modal-header h2 { margin: 7px 0 0; font: 750 1.25rem/1.3 Manrope,sans-serif; letter-spacing: -.018em; }
 .academic-modal-header p { max-width: 600px; margin: 7px 0 0; color: #91a9bd; font-size: .82rem; line-height: 1.55; }
@@ -177,6 +177,11 @@ html[data-edumaster-theme='light'] body{background:#eaf3fd}.theme-light{color:#1
 .academic-modal-close { display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 36px; border: 1px solid #344e65; border-radius: 9px; background: #0c1d30; color: #9eb4c5; font: 400 1.45rem/1 sans-serif; cursor: pointer; }
 .academic-modal-close:hover { border-color: #4c829e; color: #fff; background: #122a43; }
 .academic-modal-body { max-height: calc(100vh - 180px); overflow: auto; padding: 21px 24px 23px; scrollbar-color: #315572 transparent; }
+.academic-detail { display: grid; gap: 16px; min-width: 0; }
+.academic-detail > h3 { margin: 10px 0 0; }
+.academic-detail > .academic-item, .academic-detail > .academic-form { min-width: 0; }
+.academic-lesson-done { display: inline-flex; padding: 7px 11px; border: 1px solid #33b99a72; border-radius: 7px; background: #17664f34; color: #80e4c4; font-size: .82rem; font-weight: 700; }
+.theme-light .academic-lesson-done { color: #087d61; background: #e8f8f2; border-color: #83d0b6; }
 .academic-modal-form { gap: 17px; }
 .academic-modal-form label { color: #c5d4e0; font-size: .84rem; font-weight: 650; }
 .academic-form-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
@@ -251,9 +256,16 @@ html[data-edumaster-theme='light'] body{background:#eaf3fd}.theme-light{color:#1
 .assessment-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .assessment-kind { color: #8cb9ce; font-size: .8125rem; font-weight: 650; }
 .assessment-passed { border-radius: 5px; padding: 4px 8px; background: #17664f50; color: #74dbb7; font-size: .8125rem; }
+.assessment-result { margin-top: 14px; padding: 14px 16px; border: 1px solid #33b99a72; border-radius: 9px; background: #0d493d35; color: #bcebdc; }
+.assessment-result strong { color: #8cebc9; }
+.assessment-result p { margin: 6px 0; font-size: .875rem; }
+.assessment-result span, .assessment-state { color: #9db8c9; font-size: .8125rem; }
+.theme-light .assessment-result { background: #eaf9f3; border-color: #9bd8c1; color: #275f50; }
+.theme-light .assessment-result strong { color: #087d61; }
 .assessment-card h4 { margin: 10px 0; color: #e8f2fa; font: 700 1rem/1.45 Manrope,sans-serif; }
 .assessment-rules { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-bottom: 14px; border-bottom: 1px solid #263e53; color: #8fa9bd; font-size: .8125rem; }
 .assessment-card p { margin: 16px 0; color: #c5d4df; font-size: 1rem; line-height: 1.65; overflow-wrap: anywhere; }
+.assessment-card .assessment-result p { margin: 6px 0; color: inherit; font-size: .875rem; }
 .assessment-card fieldset { display: grid; gap: 8px; margin: 16px 0; border: 0; padding: 0; }
 .assessment-card fieldset legend { margin-bottom: 10px; font-size: .875rem; color: #9db4c5; }
 .academic-page .assessment-card fieldset label { padding: 12px; margin: 0; border: 1px solid #324c63; border-radius: 8px; background: #0c2237; color: #d5e4ee; font-size: .875rem; cursor: pointer; }

@@ -109,7 +109,7 @@ def test_dashboard_uses_saved_events_and_isolates_institutions():
             assert client.get("/api/v1/notifications").json()["unread_count"] == 0
             count_before = len(client.get("/api/v1/notifications").json()["items"])
             current["id"] = student
-            assert client.post(f"/api/v1/courses/{course_id}/activities/{activity_id}/attempts", json={"selected_index": 0}).status_code == 201
+            assert client.post(f"/api/v1/courses/{course_id}/activities/{activity_id}/attempts", json={"selected_index": 0}).status_code == 409
             current["id"] = teacher
             assert len(client.get("/api/v1/notifications").json()["items"]) == count_before
     finally:

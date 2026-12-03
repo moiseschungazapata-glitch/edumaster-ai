@@ -726,6 +726,14 @@ def submit_answer(course_id: uuid.UUID, activity_id: uuid.UUID, data: AnswerInpu
     activity = db.scalar(select(Activity).where(Activity.id == activity_id, Activity.course_id == course_id))
     if not activity:
         raise HTTPException(404, "Actividad no encontrada")
+    already_passed = db.scalar(select(Attempt.id).where(Attempt.enrollment_id == enrollment.id,
+                              Attempt.activity_id == activity.id, Attempt.score >= activity.passing_score).limit(1))
+    if already_passed is not None:
+        raise HTTPException(409, "Esta evaluación ya fue aprobada")
+    awaiting_review = db.scalar(select(Attempt.id).where(Attempt.enrollment_id == enrollment.id,
+                                Attempt.activity_id == activity.id, Attempt.score < 0).limit(1))
+    if awaiting_review is not None:
+        raise HTTPException(409, "Espera la revisión de tu entrega antes de volver a responder")
     if activity.due_at and activity.due_at.replace(tzinfo=activity.due_at.tzinfo or timezone.utc) < datetime.now(timezone.utc):
         raise HTTPException(409, "La evaluación ya cerró")
     count = db.scalar(select(func.count(Attempt.id)).where(Attempt.enrollment_id == enrollment.id, Attempt.activity_id == activity.id))

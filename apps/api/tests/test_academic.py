@@ -80,6 +80,7 @@ def test_course_enrollment_assessment_and_tenant_boundaries():
             assert client.post(f"/api/v1/courses/{course_id}/lessons/{lesson_id}/complete").status_code == 200
             assert client.get(f"/api/v1/courses/{course_id}").json()["progress"]["percent"] == 50
             assert client.post(f"/api/v1/courses/{course_id}/activities/{activity_id}/attempts", json={"selected_index": 1}).json()["passed"] is True
+            assert client.post(f"/api/v1/courses/{course_id}/activities/{activity_id}/attempts", json={"selected_index": 1}).status_code == 409
             assert client.get(f"/api/v1/courses/{course_id}").json()["progress"]["completed"] is True
             issued = client.get(f"/api/v1/courses/{course_id}").json()["certificate"]
             assert issued["status"] == "issued"

@@ -121,6 +121,9 @@ def test_academic_completion_and_cohort_rules():
         assert submit_answer(course_id, short_id, AnswerInput(text_answer="CLAVE"), student, db)["passed"]
         attempt = submit_answer(course_id, manual_id, AnswerInput(text_answer="Mi ejercicio"), student, db)
         assert attempt["pending_review"] and attempt["score"] is None
+        with pytest.raises(HTTPException) as waiting:
+            submit_answer(course_id, manual_id, AnswerInput(text_answer="Otra entrega"), student, db)
+        assert waiting.value.status_code == 409
         assert not progress(db, enrollment, [db.get(Lesson, lesson_id)], list(db.scalars(select(Activity).where(Activity.course_id == course_id))))["completed"]
         assert grade_submission(course_id, attempt["id"], GradeInput(score=100, feedback="Aprobado"), teacher, db)["passed"]
         upload = submit_answer(course_id, file_id, AnswerInput(artifact_base64=base64.b64encode(b"%PDF-1.4\nDocumento de prueba").decode(), artifact_mime="application/pdf"), student, db)
