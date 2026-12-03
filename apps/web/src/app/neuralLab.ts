@@ -92,7 +92,7 @@ export async function trainLab(seed = 27, onProgress?: (epoch: number, network: 
       else stale++;
       onProgress?.(epoch, structuredClone(network));
       // Yield to the browser so progress and cancellation remain responsive.
-      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      await new Promise<void>(resolve => setTimeout(resolve, 130));
       if (stale >= 8) break;
     }
   }

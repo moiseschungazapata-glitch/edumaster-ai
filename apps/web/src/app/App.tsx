@@ -85,22 +85,28 @@ const PAGE: Record<string, { title: string; eyebrow: string; desc: string }> = {
 function NeuralGraph({ network, scenario, training }: { network: Network; scenario: Features; training: boolean }) {
   const { activations, weights } = inspectLab(network, scenario);
   const xs = [52, 220, 388, 556];
-  const y = (count: number, index: number) => 170 + (index - (count - 1) / 2) * (count === 12 ? 23 : count === 6 ? 40 : count === 4 ? 54 : 1);
+  const y = (count: number, index: number) => 123 + (index - (count - 1) / 2) * (count === 12 ? 17 : count === 6 ? 31 : count === 4 ? 47 : 1);
   const names = ['Entrada', 'Oculta 1', 'Oculta 2', 'Salida'];
   const sizes = [4, 12, 6, 1];
   return <div className={`neural-live-graph ${training ? 'is-training' : ''}`}>
-    <svg viewBox="0 0 610 392" role="img" aria-label="Red neuronal entrenable: cuatro entradas, doce neuronas en la primera capa oculta, seis en la segunda y una salida. El brillo de cada conexión refleja el peso entrenado y la actividad de su neurona de origen.">
+    <svg viewBox="0 0 610 265" role="img" aria-label="Red neuronal entrenable: cuatro entradas, doce neuronas en la primera capa oculta, seis en la segunda y una salida. Las partículas recorren las conexiones con mayor contribución para el ejemplo mostrado.">
       <defs><filter id="liveNodeGlow"><feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
       {weights.flatMap((matrix, layer) => matrix.flatMap((row, target) => row.map((weight, source) => {
         const strength = Math.min(1, Math.abs(weight) / 2);
         const activity = Math.abs(activations[layer][source] - (layer === 0 ? .5 : 0));
-        return <line key={`${layer}-${target}-${source}`} className="neural-live-link" x1={xs[layer] + 7} y1={y(sizes[layer], source)} x2={xs[layer + 1] - 7} y2={y(sizes[layer + 1], target)} stroke={weight < 0 ? '#a98bf6' : '#43d9e9'} strokeOpacity={.09 + .62 * strength * Math.min(1, activity + .25)} strokeWidth={.6 + strength * 1.2} style={{ animationDelay: `${(layer * 13 + target + source) % 11 * -0.21}s` }}/>
+        return <line key={`${layer}-${target}-${source}`} className="neural-live-link" x1={xs[layer] + 7} y1={y(sizes[layer], source)} x2={xs[layer + 1] - 7} y2={y(sizes[layer + 1], target)} stroke={weight < 0 ? '#a98bf6' : '#43d9e9'} strokeOpacity={.14 + .46 * strength * Math.min(1, activity + .35)} strokeWidth={.8 + strength * 1.1}/>;
       }))) }
+      {weights.flatMap((matrix, layer) => matrix.map((row, target) => {
+        const source = row.reduce((best, weight, index) => Math.abs(weight * activations[layer][index]) > Math.abs(row[best] * activations[layer][best]) ? index : best, 0);
+        const path = `M${xs[layer] + 7} ${y(sizes[layer], source)} L${xs[layer + 1] - 7} ${y(sizes[layer + 1], target)}`;
+        const color = row[source] < 0 ? '#b798fc' : '#64f1eb';
+        return <g key={`signal-${layer}-${target}`}><path d={path} stroke={color} className="neural-active-path"/><circle r="3.5" fill={color} className="neural-signal-dot"><animateMotion dur={`${1.7 + layer * .25}s`} begin={`-${(target * .29 + layer * .43).toFixed(2)}s`} repeatCount="indefinite" path={path}/></circle></g>;
+      }))}
       {activations.flatMap((values, layer) => values.map((activation, index) => {
         const power = layer === 0 ? activation : layer === 3 ? activation : Math.abs(activation);
-        return <g key={`${layer}-${index}`}><circle cx={xs[layer]} cy={y(values.length, index)} r={layer === 3 ? 13 : 9} fill={layer === 3 ? '#41d8c9' : layer === 0 ? '#40bdea' : '#488cce'} opacity={.25 + .75 * power} filter="url(#liveNodeGlow)"/><circle cx={xs[layer]} cy={y(values.length, index)} r={layer === 3 ? 5 : 3.5} fill="#dafaff"/></g>;
+        return <g key={`${layer}-${index}`}><circle className="neural-live-halo" cx={xs[layer]} cy={y(values.length, index)} r={layer === 3 ? 14 : 10} fill={layer === 3 ? '#41d8c9' : layer === 0 ? '#40bdea' : '#488cce'} opacity={.3 + .7 * power} filter="url(#liveNodeGlow)"/><circle cx={xs[layer]} cy={y(values.length, index)} r={layer === 3 ? 5 : 3.5} fill="#dafaff"/></g>;
       }))}
-      {names.map((name, index) => <g key={name} className="neural-graph-label"><text x={xs[index]} y="368" textAnchor="middle">{name}</text><text x={xs[index]} y="385" textAnchor="middle" className="neural-graph-count">{sizes[index]} {index === 0 ? 'señales' : index === 3 ? 'probabilidad' : 'neuronas'}</text></g>)}
+      {names.map((name, index) => <g key={name} className="neural-graph-label"><text x={xs[index]} y="240" textAnchor="middle">{name}</text><text x={xs[index]} y="257" textAnchor="middle" className="neural-graph-count">{sizes[index]} {index === 0 ? 'señales' : index === 3 ? 'probabilidad' : 'neuronas'}</text></g>)}
     </svg>
   </div>;
 }
@@ -128,7 +134,7 @@ function NeuralPage() {
   const [lab, setLab] = useState<TrainingResult | null>(null);
   const [liveNetwork, setLiveNetwork] = useState<Network>(() => createLabNetwork());
   const [labError, setLabError] = useState('');
-  const [scenario, setScenario] = useState<Features>([.45, .6, .5, .2]);
+  const scenario: Features = [.45, .6, .5, .2];
   const labAbort = useRef<AbortController | null>(null);
   useEffect(() => () => labAbort.current?.abort(), []);
   const runTraining = async () => {
@@ -166,7 +172,7 @@ function NeuralPage() {
   return <div className="neural-page neural-focused-page">
     <section className="neural-workbench panel">
       <div className="panel-head"><div><span className="panel-eyebrow">ARQUITECTURA INTERACTIVA · 4 → 12 → 6 → 1</span><h2>Red en entrenamiento</h2></div><span className="neural-source-tag">{training ? `ÉPOCA ${epoch}` : lab ? 'PESOS ENTRENADOS' : 'LISTA PARA ENTRENAR'}</span></div>
-      <p className="neural-workbench-intro">Las cuatro entradas recorren dos capas ocultas hasta una salida. Los trazos representan las 126 conexiones del modelo; su color y brillo responden a los pesos y activaciones reales.</p>
+      <p className="neural-workbench-intro">Observa cómo un caso ilustrativo atraviesa 4 entradas, 2 capas ocultas y 1 salida. Las partículas recorren conexiones del modelo; la intensidad depende de los pesos aprendidos.</p>
       <NeuralGraph network={liveNetwork} scenario={scenario} training={training}/>
       <div className="neural-workbench-controls">
         <button type="button" className="primary-button" disabled={training} onClick={() => void runTraining()}>{training ? `Entrenando · época ${epoch}` : lab ? 'Volver a entrenar' : 'Entrenar red'}</button>
@@ -174,8 +180,8 @@ function NeuralPage() {
       </div>
       {labError && <p role="alert" className="academic-message academic-error">{labError}</p>}
       <div className="neural-workbench-bottom">
-        <div className="neural-inputs"><strong>Ajusta las entradas</strong><div className="neural-input-grid">{['Progreso', 'Evaluaciones', 'Visitas', 'Inactividad'].map((label, index) => <label key={label}>{label}<span>{Math.round(scenario[index] * 100)} %</span><input type="range" min="0" max="100" value={Math.round(scenario[index] * 100)} onChange={event => setScenario(old => old.map((value, i) => i === index ? Number(event.target.value) / 100 : value) as Features)}/></label>)}</div></div>
-        <div className="neural-answer"><span>SALIDA DE LA RED</span><strong>{(predictLab(liveNetwork, scenario) * 100).toFixed(1)} %</strong><small>{lab ? 'Calculada con los pesos entrenados' : 'Antes del entrenamiento'}</small></div>
+        <div className="neural-inputs"><strong>Entradas del caso ilustrativo</strong><div className="neural-input-grid">{['Progreso', 'Evaluaciones', 'Visitas', 'Inactividad'].map((label, index) => <div className="neural-fixed-input" key={label}><span>{label}</span><strong>{Math.round(scenario[index] * 100)} %</strong></div>)}</div></div>
+        <div className="neural-answer"><span>SALIDA DEL EJERCICIO</span><strong>{lab ? `${(predictLab(liveNetwork, scenario) * 100).toFixed(1)} %` : '—'}</strong><small>{lab ? 'Patrón generado, no pronóstico de un alumno' : 'Entrena la red para ver la salida'}</small></div>
       </div>
       <p className="neural-origin-note">Ejercicio con datos generados; no representa alumnos ni produce pronósticos académicos reales.</p>
     </section>

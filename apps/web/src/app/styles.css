@@ -508,3 +508,19 @@ html[data-edumaster-theme='light'] body{background:#eaf3fd}.theme-light{color:#1
 @media (max-width:800px) { .neural-input-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }.neural-workbench-bottom { grid-template-columns: 1fr; }.neural-answer { border-left: 0; border-top: 1px solid #317195; padding: 12px 0 0; } }
 @media (max-width:500px) { .neural-input-grid { grid-template-columns: 1fr; }.neural-more summary { align-items: flex-start; flex-direction: column; }.neural-live-graph svg { min-width: 530px; transform: scale(.75); transform-origin: left center; margin-bottom: -85px; } }
 @media (prefers-reduced-motion: reduce) { .neural-live-link { animation: none; } }
+
+.neural-live-link { stroke-dasharray: none; animation: none; }
+.neural-active-path { fill: none; stroke-width: 1.9; stroke-opacity: .68; stroke-dasharray: 7 10; animation: neuralSignal 2s linear infinite; filter: drop-shadow(0 0 5px currentColor); }
+.neural-signal-dot { opacity: .95; filter: drop-shadow(0 0 5px #73eaf6); }
+.neural-live-halo { transform-box: fill-box; transform-origin: center; animation: neuralBreath 2.7s ease-in-out infinite alternate; }
+.neural-live-graph.is-training .neural-active-path { animation-duration: .85s; stroke-width: 2.5; }
+.neural-live-graph.is-training .neural-live-halo { animation-duration: 1.1s; }
+@keyframes neuralBreath { to { transform: scale(1.35); opacity: .95; } }
+.neural-fixed-input { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 11px; background: #10416683; border: 1px solid #356a8870; border-radius: 7px; color: #aecbdc; font-size: 10px; }
+.neural-fixed-input strong { color: #78e5e2; font-size: 11px; }
+.theme-light .neural-fixed-input { background: #e6f6fc; color: #416d88; border-color: #b9d9e8; }
+.theme-light .neural-fixed-input strong { color: #067f89; }
+@media (prefers-reduced-motion: reduce) { .neural-active-path,.neural-live-halo { animation: none; }.neural-signal-dot { display: none; } }
+.neural-live-graph svg { width: min(100%,1000px); max-height: none; }
+.neural-active-path { filter: drop-shadow(0 0 5px #68dcec); }
+@media (max-width:500px) { .neural-live-graph svg { min-width: 0; transform: none; margin-bottom: 0; } }
