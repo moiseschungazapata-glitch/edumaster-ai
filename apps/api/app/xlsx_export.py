@@ -42,26 +42,26 @@ def _styles():
     return f'''<?xml version="1.0" encoding="UTF-8"?>
 <styleSheet xmlns="{MAIN}">
 <fonts count="7">
-<font><sz val="10"/><color rgb="FFEAF3FF"/><name val="Aptos"/></font>
+<font><sz val="10"/><color rgb="FF20334B"/><name val="Aptos"/></font>
 <font><b/><sz val="19"/><color rgb="FFEAF3FF"/><name val="Aptos Display"/></font>
-<font><b/><sz val="10"/><color rgb="FF42DCC4"/><name val="Aptos"/></font>
+<font><b/><sz val="10"/><color rgb="FF135C89"/><name val="Aptos"/></font>
 <font><b/><sz val="10"/><color rgb="FFEAF3FF"/><name val="Aptos"/></font>
-<font><sz val="10"/><color rgb="FFEAF3FF"/><name val="Aptos"/></font>
-<font><sz val="10"/><color rgb="FF9EB9D1"/><name val="Aptos"/></font>
-<font><b/><sz val="10"/><color rgb="FF39D6FA"/><name val="Aptos"/></font>
+<font><sz val="10"/><color rgb="FF20334B"/><name val="Aptos"/></font>
+<font><sz val="10"/><color rgb="FF62768D"/><name val="Aptos"/></font>
+<font><b/><sz val="10"/><color rgb="FF12618D"/><name val="Aptos"/></font>
 </fonts>
 <fills count="7">
 <fill><patternFill patternType="none"/></fill>
 <fill><patternFill patternType="gray125"/></fill>
-<fill><patternFill patternType="solid"><fgColor rgb="FF06152B"/></patternFill></fill>
-<fill><patternFill patternType="solid"><fgColor rgb="FF0B2443"/></patternFill></fill>
-<fill><patternFill patternType="solid"><fgColor rgb="FF102F51"/></patternFill></fill>
-<fill><patternFill patternType="solid"><fgColor rgb="FF104F77"/></patternFill></fill>
-<fill><patternFill patternType="solid"><fgColor rgb="FF183958"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF173A63"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFEDF5FC"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF17618F"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFDAEAF7"/></patternFill></fill>
 </fills>
 <borders count="2">
 <border><left/><right/><top/><bottom/><diagonal/></border>
-<border><left/><right/><top/><bottom style="hair"><color rgb="FF285A7D"/></bottom><diagonal/></border>
+<border><left/><right/><top/><bottom style="hair"><color rgb="FFD4E2EF"/></bottom><diagonal/></border>
 </borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
 <cellXfs count="11">

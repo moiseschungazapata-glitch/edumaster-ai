@@ -34,7 +34,7 @@ export default function AnalyticsPage() {
   const [data, setData] = useState<Report | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [exporting, setExporting] = useState<'csv' | 'xlsx' | 'pdf' | null>(null);
+  const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null);
   const path = `?days=${days}${courseId ? `&course_id=${encodeURIComponent(courseId)}` : ''}${cohortId ? `&cohort_id=${encodeURIComponent(cohortId)}` : ''}`;
   const reload = useCallback(async (signal?: AbortSignal) => {
     const response = await authorizedFetch(`/report${path}`, signal);
@@ -51,7 +51,7 @@ export default function AnalyticsPage() {
     return () => controller.abort();
   }, [reload]);
 
-  const exportData = async (format: 'csv' | 'xlsx' | 'pdf') => {
+  const exportData = async (format: 'xlsx' | 'pdf') => {
     setExporting(format); setError('');
     try {
       const response = await authorizedFetch(`/export.${format}${path}`);
@@ -82,12 +82,10 @@ export default function AnalyticsPage() {
         </select></label>
         <button className="outline-button" disabled={loading} onClick={() => { setLoading(true); void reload().catch(e => setError((e as Error).message)).finally(() => setLoading(false)); }}>Actualizar</button>
         <button className="primary-button" disabled={!data || loading || Boolean(exporting) || Boolean(error)} onClick={() => void exportData('xlsx')}>
-          {exporting === 'xlsx' ? 'Preparando Excel…' : 'Descargar Excel con diseño (.xlsx)'}
+          {exporting === 'xlsx' ? 'Preparando Excel…' : 'Descargar Excel (.xlsx)'}
         </button>
         <button className="outline-button" disabled={!data || loading || Boolean(exporting) || Boolean(error)} onClick={() => void exportData('pdf')}>{exporting === 'pdf' ? 'Preparando PDF…' : 'Descargar PDF'}</button>
-        <button className="outline-button" disabled={!data || loading || Boolean(exporting) || Boolean(error)} onClick={() => void exportData('csv')}>{exporting === 'csv' ? 'Preparando CSV…' : 'Datos CSV (.csv)'}</button>
       </div>
-      <p className="analytics-export-hint">Para abrirlo en Excel, descarga el archivo <strong>.xlsx</strong>: incluye diseño, filtros y resumen. El CSV es texto para importar datos y se abre sin formato.</p>
       {loading && <p role="status">Cargando analítica…</p>}
       {error && <p role="alert" className="academic-message academic-error">{error}</p>}
     </section>
@@ -118,14 +116,6 @@ export default function AnalyticsPage() {
           <td>{row.enrollments}</td><td>{row.lesson_completions}</td>
           <td>{row.assessment_passes}</td><td>{row.assessment_failures}</td><td>{row.active_actors}</td>
         </tr>)}</tbody></table></div> : <p>No hay acciones académicas registradas en este período.</p>}
-      </section>
-      <section className="panel academic-panel">
-        <h2>Origen y calidad</h2>
-        <p>Fuente: {data.source} · Último evento: {data.as_of ? new Date(data.as_of).toLocaleString('es-PE') : 'sin eventos'}.</p>
-        <p>Eventos válidos: {data.quality.accepted} · Rechazados: {data.quality.rejected} · Duplicados: {data.quality.duplicate_ids}.</p>
-        <p>Esquema: {data.schema} · Versión SHA-256 del agregado diario: <code>{data.version}</code></p>
-        <p>Los eventos y las horas corresponden al periodo elegido; estudiantes matriculados y finalización se calculan sobre las matrículas actuales del curso o cohorte. Una sesión registrada no demuestra atención efectiva. Las evaluaciones pendientes de calificar conservan su estado y no cuentan como reprobadas.</p>
-        <p>Este reporte agrupa eventos registrados desde la fase 3. No reconstruye historial anterior a esa migración.</p>
       </section>
     </>}
   </div>;
