@@ -18,12 +18,12 @@ const tutorExamples = [
   { label: 'Preparar una evaluación', question: '¿Qué evaluación tengo pendiente?', mark: '✓' },
 ];
 
-async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+async function request<T>(path: string, method = 'GET', body?: unknown, timeoutMs = 15000): Promise<T> {
   const session = (await supabase?.auth.getSession())?.data.session;
   if (!session) throw new Error('Tu sesión venció. Inicia sesión otra vez.');
   const response = await fetch(`${apiBaseUrl}/api/v1/guidance${path}`, {
     method,
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(timeoutMs),
     headers: { Authorization: `Bearer ${session.access_token}`,
       ...(body ? { 'Content-Type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -91,7 +91,7 @@ export default function GuidancePage({ section, profile, onNavigate }: {
     const submitted = question.trim();
     if (!submitted || busy) return;
     setBusy(true); setError('');
-    void request<Answer>('/tutor', 'POST', { question: submitted })
+    void request<Answer>('/tutor', 'POST', { question: submitted }, 45000)
       .then(response => { setTurns(previous => [...previous, { question: submitted, response }]); setQuestion(''); })
       .catch(e => setError((e as Error).name === 'TimeoutError'
         ? 'La API tardó demasiado en responder. Inténtalo de nuevo.' : (e as Error).message))
@@ -113,7 +113,7 @@ export default function GuidancePage({ section, profile, onNavigate }: {
     <div className="tutor-layout">
       <section className="panel tutor-workspace" aria-label="Conversación con IA Tutor">
         <div className="tutor-workspace-head"><div><span className="panel-eyebrow">TU ESPACIO DE APRENDIZAJE</span><h2>Conversa con IA Tutor</h2></div>
-          {student && <span className={`tutor-status tutor-status--${tutorStatus}`}><i/>{tutorStatus === 'configured' ? 'Cloudflare configurado' : tutorStatus === 'checking' ? 'Comprobando conexión' : tutorStatus === 'disabled' ? 'IA no configurada' : 'Estado no disponible'}</span>}
+          {student && <span className={`tutor-status tutor-status--${tutorStatus}`}><i/>{tutorStatus === 'configured' ? 'Credenciales cargadas' : tutorStatus === 'checking' ? 'Comprobando configuración' : tutorStatus === 'disabled' ? 'IA no configurada' : 'Estado no disponible'}</span>}
         </div>
         {!student ? <div className="tutor-empty"><span className="tutor-empty-symbol">◈</span><h3>Orientación para estudiantes</h3><p>Los docentes pueden revisar y aprobar sugerencias académicas desde Recomendaciones.</p><button className="outline-button" onClick={() => onNavigate('recommendations')}>Revisar sugerencias →</button></div>
           : <>

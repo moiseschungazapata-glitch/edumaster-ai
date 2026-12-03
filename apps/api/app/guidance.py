@@ -3,6 +3,7 @@
 This module never loads an offline neural checkpoint or treats a suggestion as a grade.
 """
 import json
+import re
 import uuid
 import unicodedata
 from datetime import datetime, timedelta, timezone
@@ -18,7 +19,7 @@ from app.core.db import get_db
 from app.core.models import Activity, Attempt, Course, Enrollment, Lesson, LessonProgress, Profile, Recommendation
 from app.core.security import get_current_profile
 from app.audit import record as audit_record
-from app.ai_tutor import available as ai_available, explain as explain_with_ai
+from app.ai_tutor import CloudflareAIError, available as ai_available, explain as explain_with_ai
 
 router = APIRouter(prefix="/guidance", tags=["guidance"])
 REVIEWERS = {"superadmin", "admin", "coordinator", "teacher"}
@@ -334,11 +335,15 @@ def guided_answer(data: TutorInput, profile: Profile = Depends(get_current_profi
         return {**context, "source": SOURCE, "model_version": None}
     question = "".join(letter for letter in unicodedata.normalize("NFKD", data.question.casefold())
                        if not unicodedata.combining(letter))
-    if any(word in question for word in ("explica", "explicame", "define", "que es", "como funciona", "ayudame a entender")):
-        explanation = explain_with_ai(data.question)
-        if explanation:
-            return {"answer": explanation, "source": "cloudflare-workers-ai", "model_version": None,
-                    "course_id": None, "explanation": "Explicación general generada por IA. No utiliza tu perfil, notas ni progreso y puede contener errores."}
+    if re.search(r"\b(?:explica(?:me)?|define|que es|como funciona|ayudame a entender)\b", question):
+        try:
+            explanation = explain_with_ai(data.question)
+        except CloudflareAIError as error:
+            raise HTTPException(503, str(error)) from None
+        if explanation is None:
+            raise HTTPException(503, "El tutor de Cloudflare no está configurado en la API publicada.")
+        return {"answer": explanation, "source": "cloudflare-workers-ai", "model_version": None,
+                "course_id": None, "explanation": "Explicación general generada por IA. No utiliza tu perfil, notas ni progreso y puede contener errores."}
     if not any(word in data.question.lower() for word in
                ("curso", "estudi", "recomend", "progreso", "seguir", "aprender")):
         return {"answer": "Solo puedo orientar sobre tus cursos y sugerencias revisadas. Para otras preguntas, consulta a tu docente.",

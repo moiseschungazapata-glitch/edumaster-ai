@@ -1,6 +1,7 @@
 import io
 import json
 from urllib.error import HTTPError
+import pytest
 
 from app import ai_tutor
 
@@ -40,7 +41,8 @@ def test_ai_sends_question_only_and_handles_quota(monkeypatch):
     assert payload["messages"][-1] == {"role": "user", "content": "Explica la fotosíntesis"}
     assert "student_id" not in request.data.decode()
     assert request.get_header("Authorization") == "Bearer secret"
-    assert timeout == 12
+    assert timeout == 28
     monkeypatch.setattr(ai_tutor, "urlopen", lambda *_args, **_kwargs: (_ for _ in ()).throw(
         HTTPError(request.full_url, 429, "quota", {}, io.BytesIO(b""))))
-    assert ai_tutor.explain("Explica la fotosíntesis") is None
+    with pytest.raises(ai_tutor.CloudflareAIError, match="límite"):
+        ai_tutor.explain("Explica la fotosíntesis")

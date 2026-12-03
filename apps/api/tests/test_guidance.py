@@ -9,6 +9,7 @@ from app.core.db import get_db
 from app.core.models import Activity, Base, Course, Enrollment, Institution, Lesson, Profile
 from app.core.security import get_identity
 from app.main import app
+from app.ai_tutor import CloudflareAIError
 
 
 def test_guidance_lifecycle_review_feedback_and_tenant_boundary(monkeypatch):
@@ -45,6 +46,12 @@ def test_guidance_lifecycle_review_feedback_and_tenant_boundary(monkeypatch):
             monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
             assert client.get("/api/v1/guidance/tutor/status").json()["configured"] is True
             monkeypatch.delenv("CLOUDFLARE_AI_ENABLED")
+            def fail_provider(_question):
+                raise CloudflareAIError("Cloudflare alcanzó el límite de solicitudes o la cuota.")
+            with monkeypatch.context() as temporary:
+                temporary.setattr("app.guidance.explain_with_ai", fail_provider)
+                failed = client.post("/api/v1/guidance/tutor", json={"question": "Explícame qué es una red neuronal"})
+                assert failed.status_code == 503 and "Cloudflare" in failed.json()["detail"]
             status = client.get("/api/v1/guidance/model/status").json()
             assert status["status"] == "external_validation_only" and status["prediction_enabled"] is False
             assert status["benchmark"]["examples"] == 17434

@@ -3,12 +3,18 @@
 Only the student's question is sent. Academic records and profile data stay in EduMaster.
 """
 import json
+import logging
 import os
 import re
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 MODEL = "@cf/google/gemma-4-26b-a4b-it"
+logger = logging.getLogger("edumaster.ai_tutor")
+
+
+class CloudflareAIError(Exception):
+    """A safe, user-facing reason for an unsuccessful inference request."""
 
 
 def available() -> bool:
@@ -18,7 +24,7 @@ def available() -> bool:
 
 
 def explain(question: str) -> str | None:
-    """Return a concise explanation or None on quota, network or malformed responses."""
+    """Return a concise explanation; report provider failures without leaking secrets."""
     if not available():
         return None
     account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
@@ -38,9 +44,24 @@ def explain(question: str) -> str | None:
                       data=payload, headers={"Authorization": f"Bearer {token}",
                                              "Content-Type": "application/json"}, method="POST")
     try:
-        with urlopen(request, timeout=12) as response:
+        with urlopen(request, timeout=28) as response:
             result = json.loads(response.read(20000))
         answer = result["choices"][0]["message"]["content"]
-        return answer.strip()[:3000] if isinstance(answer, str) and answer.strip() else None
-    except (HTTPError, URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
-        return None
+        if isinstance(answer, str) and answer.strip():
+            return answer.strip()[:3000]
+        raise CloudflareAIError("Cloudflare devolvió una respuesta vacía. Inténtalo de nuevo.")
+    except HTTPError as error:
+        logger.warning("Cloudflare Workers AI failed with HTTP %s", error.code)
+        if error.code in (401, 403):
+            raise CloudflareAIError("Cloudflare rechazó el token o sus permisos (HTTP 401/403). Revisa las variables de Vercel.") from None
+        if error.code == 429:
+            raise CloudflareAIError("Cloudflare alcanzó el límite de solicitudes o la cuota. Inténtalo más tarde.") from None
+        if error.code == 400:
+            raise CloudflareAIError("Cloudflare rechazó la solicitud al modelo (HTTP 400). Revisa los registros de la API.") from None
+        raise CloudflareAIError(f"Cloudflare no pudo responder (HTTP {error.code}). Inténtalo más tarde.") from None
+    except (URLError, TimeoutError):
+        logger.warning("Cloudflare Workers AI connection timed out or failed")
+        raise CloudflareAIError("No se pudo conectar con Cloudflare a tiempo. Inténtalo de nuevo.") from None
+    except (ValueError, KeyError, IndexError, TypeError):
+        logger.warning("Cloudflare Workers AI returned an invalid response")
+        raise CloudflareAIError("Cloudflare devolvió una respuesta inválida. Revisa los registros de la API.") from None
