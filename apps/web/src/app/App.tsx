@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { apiBaseUrl, isConfigured, loadProfile, supabase } from './auth';
 import AcademicPage from './AcademicPage';
@@ -6,6 +6,7 @@ import CertificatesPage from './CertificatesPage';
 import CertificateVerification from './CertificateVerification';
 import AnalyticsPage from './AnalyticsPage';
 import GuidancePage from './GuidancePage';
+import { predictLab, trainLab, type Features, type TrainingResult } from './neuralLab';
 import { LiveActivity, LiveDashboard, useDashboard } from './DashboardLive';
 import { NotificationActivity, NotificationCenter, useNotifications } from './Notifications';
 import type { Profile } from './auth';
@@ -81,20 +82,15 @@ const PAGE: Record<string, { title: string; eyebrow: string; desc: string }> = {
   activity: { title: 'Actividad y avisos', eyebrow: 'SISTEMA', desc: 'Eventos recientes y notificaciones de la plataforma.' },
 };
 
-function NeuralNetwork({ running, compact = false, modelFlow = false }: { running: boolean; compact?: boolean; modelFlow?: boolean }) {
-  const columns = [3, 5, 5, 3];
-  const xs = [48, 155, 262, 369];
-  const yFor = (count: number, index: number) => 122 + (index - (count - 1) / 2) * (compact ? 34 : 39);
-  return <div className={`neural-scene ${running ? 'is-running' : 'is-paused'} ${compact ? 'neural-scene--compact' : ''}`}>
-    <div className="scene-grid"/><div className="scene-orb scene-orb--one"/><div className="scene-orb scene-orb--two"/>
-    <svg viewBox="0 0 418 244" role="img" aria-label="Ilustración de una red neuronal de cuatro capas con conexiones animadas">
-      <defs><linearGradient id="linkGradient" x1="0" x2="1"><stop stopColor="#1877e8"/><stop offset=".55" stopColor="#36c9ee"/><stop offset="1" stopColor="#aa77ff"/></linearGradient><filter id="nodeGlow"><feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
-      {columns.slice(0, -1).flatMap((count, col) => Array.from({ length: count }, (_, i) => columns[col + 1] ? Array.from({ length: columns[col + 1] }, (_, j) => <line key={`${col}-${i}-${j}`} className="neural-link" x1={xs[col]} y1={yFor(count, i)} x2={xs[col + 1]} y2={yFor(columns[col + 1], j)} style={{ animationDelay: `${(col * 5 + i + j) * 75}ms` }} />) : []))}
-      {columns.flatMap((count, col) => Array.from({ length: count }, (_, i) => <g key={`${col}-${i}`}><circle className="neural-halo" cx={xs[col]} cy={yFor(count, i)} r="14"/><circle className={`neural-node neural-node--${col}`} cx={xs[col]} cy={yFor(count, i)} r="5.5" style={{ animationDelay: `${(col * 4 + i) * 90}ms` }}/></g>))}
-    </svg>
-    <div className="neural-labels">{modelFlow ? <><span>Entrada<small>6 semanas · 4 señales</small></span><span>GRU<small>16 unidades</small></span><span>Fusión<small>24 unidades</small></span><span>Salida<small>4 objetivos</small></span></> : <><span>Entrada<small>3 variables</small></span><span>Capa oculta<small>5 neuronas</small></span><span>Capa oculta<small>5 neuronas</small></span><span>Salida<small>3 objetivos</small></span></>}</div>
-    <div className="scene-corner scene-corner--tl"/><div className="scene-corner scene-corner--br"/>
-  </div>;
+function NeuralArchitecture({ architecture }: { architecture: { steps: number; features: number; gru_units: number; fusion_units: number; outputs: number } }) {
+  const [selected, setSelected] = useState(0);
+  const stages = [
+    { name: 'Entrada', count: `${architecture.steps} × ${architecture.features}`, subtitle: 'semanas × señales', detail: 'Cada semana aporta progreso, promedio de evaluaciones, visitas a contenidos y tiempo sin actividad. La secuencia se observa antes de conocer el resultado final.' },
+    { name: 'Memoria temporal', count: `${architecture.gru_units}`, subtitle: 'unidades GRU', detail: 'La GRU procesa las seis semanas en orden y conserva un estado de 16 valores que resume cómo evolucionó la actividad.' },
+    { name: 'Capa de fusión', count: `${architecture.gru_units + architecture.features} → ${architecture.fusion_units}`, subtitle: 'valores → unidades', detail: 'Se unen el estado de la GRU y las cuatro señales de la última semana. Una capa densa de 24 unidades aplica normalización, ReLU y dropout de 10 % durante el entrenamiento.' },
+    { name: 'Cabezas de salida', count: `${architecture.outputs}`, subtitle: 'tareas distintas', detail: 'Finalización (1 valor), nivel de resultado (3 clases), retiro (1 valor) y actividad futura observada (3 categorías). Son cuatro tareas, no cuatro neuronas ni recomendaciones pedagógicas.' },
+  ];
+  return <div className="neural-architecture"><div className="neural-architecture-flow" role="group" aria-label="Capas reales del modelo multitarea">{stages.map((stage, index) => <button type="button" key={stage.name} aria-pressed={selected === index} onClick={() => setSelected(index)}><span className="neural-architecture-index">0{index + 1} / {stage.name}</span><strong>{stage.count}</strong><small>{stage.subtitle}</small></button>)}</div><div className="neural-architecture-inspector" role="status"><span>CAPA SELECCIONADA</span><strong>{stages[selected].name}</strong><p>{stages[selected].detail}</p></div></div>;
 }
 
 type NeuralStatus = {
@@ -115,6 +111,22 @@ type NeuralStatus = {
 function NeuralPage() {
   const [model, setModel] = useState<NeuralStatus | null>(null);
   const [error, setError] = useState('');
+  const [training, setTraining] = useState(false);
+  const [epoch, setEpoch] = useState(0);
+  const [lab, setLab] = useState<TrainingResult | null>(null);
+  const [labError, setLabError] = useState('');
+  const [scenario, setScenario] = useState<Features>([.45, .6, .5, .2]);
+  const labAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => labAbort.current?.abort(), []);
+  const runTraining = async () => {
+    labAbort.current?.abort();
+    const controller = new AbortController();
+    labAbort.current = controller;
+    setTraining(true); setLab(null); setEpoch(0); setLabError('');
+    try { const result = await trainLab(27, setEpoch, controller.signal); if (!controller.signal.aborted) setLab(result); }
+    catch (cause) { if (!controller.signal.aborted) setLabError(cause instanceof Error ? cause.message : 'No se pudo entrenar.'); }
+    finally { if (!controller.signal.aborted) setTraining(false); }
+  };
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
@@ -139,24 +151,28 @@ function NeuralPage() {
   const metrics = benchmark?.metrics;
   return <div className="neural-page">
     <section className="page-intro-card neural-intro">
-      <div><span className="intro-serial">EDUMASTER.AI / INVESTIGACIÓN APLICADA</span><h2>Modelo neuronal OULAD</h2><p>Candidato entrenado y evaluado con datos académicos públicos de la Open University.</p><span className="neural-source-tag">DATOS PÚBLICOS · OULAD</span></div>
+      <div><span className="intro-serial">EDUMASTER.AI / INVESTIGACIÓN APLICADA</span><h2>Una red real. Resultados verificables.</h2><p>Arquitectura PyTorch entrenada y evaluada con OULAD. Explora las capas y la evaluación externa; sus pesos no se ejecutan sobre alumnos de EduMaster.</p><span className="neural-source-tag">EXPERIMENTO OFFLINE · OULAD</span></div>
       <div className="intro-watermark"><Icon name="network" size={90}/></div>
     </section>
     {error && <div className="info-callout" role="alert"><Icon name="shield" size={22}/><p>{error} La predicción para estudiantes permanece deshabilitada.</p></div>}
     {!error && !model && <div className="panel neural-loading" role="status">Consultando la evaluación del modelo…</div>}
     {benchmark && metrics && <>
       <div className="neural-evidence-grid">
-        <div className="mini-kpi"><span className="mini-kpi-icon tone-cyan"><Icon name="users" size={20}/></span><strong>{new Intl.NumberFormat('es-CO').format(benchmark.examples)}</strong><small>Registros del benchmark</small></div>
+        <div className="mini-kpi"><span className="mini-kpi-icon tone-cyan"><Icon name="users" size={20}/></span><strong>{new Intl.NumberFormat('es-PE').format(benchmark.examples)}</strong><small>Ejemplos externos procesados</small></div>
         <div className="mini-kpi"><span className="mini-kpi-icon tone-violet"><Icon name="chart" size={20}/></span><strong>{metrics.completion_roc_auc.toFixed(3)}</strong><small>ROC-AUC · finalización</small></div>
-        <div className="mini-kpi"><span className="mini-kpi-icon tone-orange"><Icon name="shield" size={20}/></span><strong>{(metrics.risk_recall * 100).toFixed(1)} %</strong><small>Recall · riesgo de retiro</small></div>
+        <div className="mini-kpi"><span className="mini-kpi-icon tone-orange"><Icon name="shield" size={20}/></span><strong>{(metrics.risk_recall * 100).toFixed(1)} %</strong><small>Recall · retiro, insuficiente</small></div>
       </div>
-      <div className="neural-full panel"><div className="panel-head"><div><span className="panel-eyebrow">ARQUITECTURA ENTRENADA</span><h2>GRU · fusión · cuatro salidas</h2></div><span className="neural-source-tag">CANDIDATO OFFLINE</span></div><NeuralNetwork running modelFlow/><p className="neural-diagram-note">Esquema conceptual del flujo. Los nodos dibujados no corresponden uno a uno a los parámetros entrenados.</p></div>
+      <div className="neural-full panel"><div className="panel-head"><div><span className="panel-eyebrow">ARQUITECTURA IMPLEMENTADA EN PYTORCH</span><h2>Inspecciona cada etapa del modelo</h2></div><span className="neural-source-tag">CANDIDATO OFFLINE</span></div><NeuralArchitecture architecture={benchmark.architecture}/><p className="neural-diagram-note">Las dimensiones proceden de la configuración publicada; la inspección explica el modelo, no ejecuta una predicción.</p></div>
+      <section className="neural-training panel"><div className="panel-head"><div><span className="panel-eyebrow">ENTRENAMIENTO Y EVALUACIÓN</span><h2>Qué ocurrió con los datos</h2></div><span className="neural-source-tag">OULAD · VALIDACIÓN EXTERNA</span></div><div className="neural-training-steps"><div><span>01 · ENTRENAMIENTO</span><strong>{new Intl.NumberFormat('es-PE').format(benchmark.split.train)}</strong><p>Registros de la cohorte 2013B para ajustar los pesos.</p></div><div><span>02 · VALIDACIÓN</span><strong>{new Intl.NumberFormat('es-PE').format(benchmark.split.validation)}</strong><p>Cohorte 2013J para seleccionar la versión del modelo.</p></div><div><span>03 · PRUEBA</span><strong>{new Intl.NumberFormat('es-PE').format(benchmark.split.test)}</strong><p>Cohorte 2014J para medir el resultado sin volver a entrenar.</p></div></div><div className="neural-training-comparison"><div><span>ERROR BRIER · FINALIZACIÓN</span><strong>Red: {metrics.completion_brier.toFixed(3)} · Referencia: {metrics.completion_baseline_brier.toFixed(3)}</strong><p>Menor es mejor. En esta evaluación la red no superó a la referencia.</p></div><a href={benchmark.dataset_url} target="_blank" rel="noreferrer">Fuente de OULAD <Icon name="external" size={14}/></a></div></section>
       <div className="neural-detail-grid">
         <section className="panel neural-detail"><span className="panel-eyebrow">CONFIGURACIÓN</span><h3>Modelo multitarea</h3><p>{benchmark.architecture.steps} semanas × {benchmark.architecture.features} señales · GRU de {benchmark.architecture.gru_units} unidades · fusión de {benchmark.architecture.fusion_units} · {benchmark.architecture.outputs} salidas.</p><p className="neural-version">Versión {benchmark.model_version.slice(0, 12)}</p></section>
-        <section className="panel neural-detail"><span className="panel-eyebrow">EVALUACIÓN TEMPORAL</span><h3>Cohortes separadas</h3><p>{new Intl.NumberFormat('es-CO').format(benchmark.split.train)} entrenamiento · {new Intl.NumberFormat('es-CO').format(benchmark.split.validation)} validación · {new Intl.NumberFormat('es-CO').format(benchmark.split.test)} prueba.</p><a href={benchmark.dataset_url} target="_blank" rel="noreferrer">Fuente del dataset OULAD <Icon name="external" size={14}/></a></section>
+        <section className="panel neural-detail"><span className="panel-eyebrow">ALCANCE EN EL PRODUCTO</span><h3>Inferencia deshabilitada</h3><p>La API solo publica el resumen versionado del experimento. No carga el archivo de pesos para calcular resultados individuales; las recomendaciones siguen usando reglas con revisión docente.</p></section>
       </div>
-      <div className="info-callout neural-validation"><Icon name="shield" size={22}/><p><strong>Validación para EduMaster pendiente.</strong> La calibración de finalización fue {metrics.completion_brier.toFixed(3)} frente a {metrics.completion_baseline_brier.toFixed(3)} del baseline y el recall de riesgo fue {(metrics.risk_recall * 100).toFixed(1)} %. Este candidato se evaluó offline con otra institución. No realiza predicciones ni entrena en esta pantalla.</p></div>
+      <div className="info-callout neural-validation"><Icon name="shield" size={22}/><p><strong>Validación para EduMaster pendiente.</strong> La calibración de finalización fue {metrics.completion_brier.toFixed(3)} frente a {metrics.completion_baseline_brier.toFixed(3)} del baseline y el recall de riesgo fue {(metrics.risk_recall * 100).toFixed(1)} %. Este candidato se evaluó offline con otra institución. El candidato externo no realiza predicciones ni se entrena en esta pantalla.</p></div>
     </>}
+    <section className="neural-lab panel"><div className="panel-head"><div><span className="panel-eyebrow">LABORATORIO INTERACTIVO · DATOS GENERADOS</span><h2>Entrena una red neuronal aquí</h2></div><span className="neural-source-tag">MLP · 4 → 12 → 6 → 1</span></div><p>Este ejercicio independiente crea 600 ejemplos generados y ajusta pesos reales con retropropagación. Separa 420 para entrenar, 90 para validar y 90 para probar. Sirve para estudiar el algoritmo; sus ejemplos y resultados no son alumnos ni predicciones de EduMaster.</p><div className="neural-lab-controls"><button type="button" className="primary-button" disabled={training} onClick={() => void runTraining()}>{training ? `Entrenando · época ${epoch}` : lab ? 'Volver a entrenar' : 'Entrenar red de ejemplo'}</button><span>Semilla 27 · dos capas ocultas · error logarítmico</span></div>{labError && <p role="alert" className="academic-message academic-error">{labError}</p>}
+      {lab && <><div className="neural-lab-results"><div><span>PRUEBA RESERVADA</span><strong>{(lab.testAccuracy * 100).toFixed(1)} %</strong><small>Exactitud en 90 ejemplos no usados para ajustar pesos</small></div><div><span>REFERENCIA SIMPLE</span><strong>{(lab.baselineAccuracy * 100).toFixed(1)} %</strong><small>Predecir siempre la clase más frecuente</small></div><div><span>ERROR EN PRUEBA</span><strong>{lab.testLoss.toFixed(3)}</strong><small>Entropía cruzada, menor es mejor</small></div></div><div className="neural-lab-chart"><div><strong>Evolución del entrenamiento</strong><small>Azul: entrenamiento · turquesa: validación</small></div><svg viewBox="0 0 480 120" role="img" aria-label={`La pérdida de entrenamiento pasó de ${lab.history[0].trainLoss.toFixed(3)} a ${lab.history.at(-1)?.trainLoss.toFixed(3)}; validación terminó en ${lab.history.at(-1)?.validationLoss.toFixed(3)}`} preserveAspectRatio="none"><path d="M0 105 H480" stroke="#365e7b" fill="none"/><polyline fill="none" stroke="#398ef2" strokeWidth="3" points={lab.history.map((entry, index) => `${index * 480 / Math.max(1, lab.history.length - 1)},${Math.max(5, 110 - entry.trainLoss * 100)}`).join(' ')}/><polyline fill="none" stroke="#51dfd0" strokeWidth="3" points={lab.history.map((entry, index) => `${index * 480 / Math.max(1, lab.history.length - 1)},${Math.max(5, 110 - entry.validationLoss * 100)}`).join(' ')}/></svg><small>{lab.history.at(-1)?.epoch} épocas · primer y último registro: {lab.history[0].trainLoss.toFixed(3)} → {lab.history.at(-1)?.trainLoss.toFixed(3)} (entrenamiento), {lab.history[0].validationLoss.toFixed(3)} → {lab.history.at(-1)?.validationLoss.toFixed(3)} (validación).</small></div><div className="neural-lab-scenario"><div><strong>Prueba un escenario del ejercicio</strong><p>Ajusta las cuatro entradas; la salida cambia usando los pesos aprendidos. No describe a un estudiante real.</p></div><div className="neural-lab-sliders">{['Progreso', 'Evaluaciones', 'Visitas', 'Inactividad'].map((label, index) => <label key={label}>{label}<span>{Math.round(scenario[index] * 100)} %</span><input type="range" min="0" max="100" value={Math.round(scenario[index] * 100)} onChange={event => setScenario(old => old.map((value, i) => i === index ? Number(event.target.value) / 100 : value) as Features)}/></label>)}</div><div className="neural-lab-output"><span>RESULTADO DEL EJERCICIO</span><strong>{(predictLab(lab.network, scenario) * 100).toFixed(1)} %</strong><small>Estimación del patrón generado; no es un pronóstico académico real.</small></div></div></>}
+    </section>
   </div>;
 }
 
