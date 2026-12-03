@@ -6,7 +6,7 @@ import CertificatesPage from './CertificatesPage';
 import CertificateVerification from './CertificateVerification';
 import AnalyticsPage from './AnalyticsPage';
 import GuidancePage from './GuidancePage';
-import { predictLab, trainLab, type Features, type TrainingResult } from './neuralLab';
+import { createLabNetwork, inspectLab, predictLab, trainLab, type Features, type Network, type TrainingResult } from './neuralLab';
 import { LiveActivity, LiveDashboard, useDashboard } from './DashboardLive';
 import { NotificationActivity, NotificationCenter, useNotifications } from './Notifications';
 import type { Profile } from './auth';
@@ -82,15 +82,27 @@ const PAGE: Record<string, { title: string; eyebrow: string; desc: string }> = {
   activity: { title: 'Actividad y avisos', eyebrow: 'SISTEMA', desc: 'Eventos recientes y notificaciones de la plataforma.' },
 };
 
-function NeuralArchitecture({ architecture }: { architecture: { steps: number; features: number; gru_units: number; fusion_units: number; outputs: number } }) {
-  const [selected, setSelected] = useState(0);
-  const stages = [
-    { name: 'Entrada', count: `${architecture.steps} × ${architecture.features}`, subtitle: 'semanas × señales', detail: 'Cada semana aporta progreso, promedio de evaluaciones, visitas a contenidos y tiempo sin actividad. La secuencia se observa antes de conocer el resultado final.' },
-    { name: 'Memoria temporal', count: `${architecture.gru_units}`, subtitle: 'unidades GRU', detail: 'La GRU procesa las seis semanas en orden y conserva un estado de 16 valores que resume cómo evolucionó la actividad.' },
-    { name: 'Capa de fusión', count: `${architecture.gru_units + architecture.features} → ${architecture.fusion_units}`, subtitle: 'valores → unidades', detail: 'Se unen el estado de la GRU y las cuatro señales de la última semana. Una capa densa de 24 unidades aplica normalización, ReLU y dropout de 10 % durante el entrenamiento.' },
-    { name: 'Cabezas de salida', count: `${architecture.outputs}`, subtitle: 'tareas distintas', detail: 'Finalización (1 valor), nivel de resultado (3 clases), retiro (1 valor) y actividad futura observada (3 categorías). Son cuatro tareas, no cuatro neuronas ni recomendaciones pedagógicas.' },
-  ];
-  return <div className="neural-architecture"><div className="neural-architecture-flow" role="group" aria-label="Capas reales del modelo multitarea">{stages.map((stage, index) => <button type="button" key={stage.name} aria-pressed={selected === index} onClick={() => setSelected(index)}><span className="neural-architecture-index">0{index + 1} / {stage.name}</span><strong>{stage.count}</strong><small>{stage.subtitle}</small></button>)}</div><div className="neural-architecture-inspector" role="status"><span>CAPA SELECCIONADA</span><strong>{stages[selected].name}</strong><p>{stages[selected].detail}</p></div></div>;
+function NeuralGraph({ network, scenario, training }: { network: Network; scenario: Features; training: boolean }) {
+  const { activations, weights } = inspectLab(network, scenario);
+  const xs = [52, 220, 388, 556];
+  const y = (count: number, index: number) => 170 + (index - (count - 1) / 2) * (count === 12 ? 23 : count === 6 ? 40 : count === 4 ? 54 : 1);
+  const names = ['Entrada', 'Oculta 1', 'Oculta 2', 'Salida'];
+  const sizes = [4, 12, 6, 1];
+  return <div className={`neural-live-graph ${training ? 'is-training' : ''}`}>
+    <svg viewBox="0 0 610 392" role="img" aria-label="Red neuronal entrenable: cuatro entradas, doce neuronas en la primera capa oculta, seis en la segunda y una salida. El brillo de cada conexión refleja el peso entrenado y la actividad de su neurona de origen.">
+      <defs><filter id="liveNodeGlow"><feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+      {weights.flatMap((matrix, layer) => matrix.flatMap((row, target) => row.map((weight, source) => {
+        const strength = Math.min(1, Math.abs(weight) / 2);
+        const activity = Math.abs(activations[layer][source] - (layer === 0 ? .5 : 0));
+        return <line key={`${layer}-${target}-${source}`} className="neural-live-link" x1={xs[layer] + 7} y1={y(sizes[layer], source)} x2={xs[layer + 1] - 7} y2={y(sizes[layer + 1], target)} stroke={weight < 0 ? '#a98bf6' : '#43d9e9'} strokeOpacity={.09 + .62 * strength * Math.min(1, activity + .25)} strokeWidth={.6 + strength * 1.2} style={{ animationDelay: `${(layer * 13 + target + source) % 11 * -0.21}s` }}/>
+      }))) }
+      {activations.flatMap((values, layer) => values.map((activation, index) => {
+        const power = layer === 0 ? activation : layer === 3 ? activation : Math.abs(activation);
+        return <g key={`${layer}-${index}`}><circle cx={xs[layer]} cy={y(values.length, index)} r={layer === 3 ? 13 : 9} fill={layer === 3 ? '#41d8c9' : layer === 0 ? '#40bdea' : '#488cce'} opacity={.25 + .75 * power} filter="url(#liveNodeGlow)"/><circle cx={xs[layer]} cy={y(values.length, index)} r={layer === 3 ? 5 : 3.5} fill="#dafaff"/></g>;
+      }))}
+      {names.map((name, index) => <g key={name} className="neural-graph-label"><text x={xs[index]} y="368" textAnchor="middle">{name}</text><text x={xs[index]} y="385" textAnchor="middle" className="neural-graph-count">{sizes[index]} {index === 0 ? 'señales' : index === 3 ? 'probabilidad' : 'neuronas'}</text></g>)}
+    </svg>
+  </div>;
 }
 
 type NeuralStatus = {
@@ -114,6 +126,7 @@ function NeuralPage() {
   const [training, setTraining] = useState(false);
   const [epoch, setEpoch] = useState(0);
   const [lab, setLab] = useState<TrainingResult | null>(null);
+  const [liveNetwork, setLiveNetwork] = useState<Network>(() => createLabNetwork());
   const [labError, setLabError] = useState('');
   const [scenario, setScenario] = useState<Features>([.45, .6, .5, .2]);
   const labAbort = useRef<AbortController | null>(null);
@@ -122,14 +135,15 @@ function NeuralPage() {
     labAbort.current?.abort();
     const controller = new AbortController();
     labAbort.current = controller;
-    setTraining(true); setLab(null); setEpoch(0); setLabError('');
-    try { const result = await trainLab(27, setEpoch, controller.signal); if (!controller.signal.aborted) setLab(result); }
-    catch (cause) { if (!controller.signal.aborted) setLabError(cause instanceof Error ? cause.message : 'No se pudo entrenar.'); }
+    setTraining(true); setLab(null); setEpoch(0); setLabError(''); setLiveNetwork(createLabNetwork());
+    try {
+      const result = await trainLab(27, (progress, network) => { if (!controller.signal.aborted) { setEpoch(progress); setLiveNetwork(network); } }, controller.signal);
+      if (!controller.signal.aborted) { setLab(result); setLiveNetwork(result.network); }
+    } catch (cause) { if (!controller.signal.aborted) setLabError(cause instanceof Error ? cause.message : 'No se pudo entrenar.'); }
     finally { if (!controller.signal.aborted) setTraining(false); }
   };
   useEffect(() => {
     const controller = new AbortController();
-    let active = true;
     void (async () => {
       try {
         const session = (await supabase?.auth.getSession())?.data.session;
@@ -140,39 +154,33 @@ function NeuralPage() {
         if (!response.ok) throw new Error('No se pudo consultar el estado del modelo.');
         const result = await response.json() as NeuralStatus;
         if (!result.benchmark || result.status !== 'external_validation_only') throw new Error('La API aún no publica la evaluación OULAD.');
-        if (active) setModel(result);
+        if (!controller.signal.aborted) setModel(result);
       } catch (cause) {
-        if (active && !controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'No se pudo consultar el modelo.');
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'No se pudo consultar el modelo.');
       }
     })();
-    return () => { active = false; controller.abort(); };
+    return () => controller.abort();
   }, []);
   const benchmark = model?.benchmark;
   const metrics = benchmark?.metrics;
-  return <div className="neural-page">
-    <section className="page-intro-card neural-intro">
-      <div><span className="intro-serial">EDUMASTER.AI / INVESTIGACIÓN APLICADA</span><h2>Una red real. Resultados verificables.</h2><p>Arquitectura PyTorch entrenada y evaluada con OULAD. Explora las capas y la evaluación externa; sus pesos no se ejecutan sobre alumnos de EduMaster.</p><span className="neural-source-tag">EXPERIMENTO OFFLINE · OULAD</span></div>
-      <div className="intro-watermark"><Icon name="network" size={90}/></div>
-    </section>
-    {error && <div className="info-callout" role="alert"><Icon name="shield" size={22}/><p>{error} La predicción para estudiantes permanece deshabilitada.</p></div>}
-    {!error && !model && <div className="panel neural-loading" role="status">Consultando la evaluación del modelo…</div>}
-    {benchmark && metrics && <>
-      <div className="neural-evidence-grid">
-        <div className="mini-kpi"><span className="mini-kpi-icon tone-cyan"><Icon name="users" size={20}/></span><strong>{new Intl.NumberFormat('es-PE').format(benchmark.examples)}</strong><small>Ejemplos externos procesados</small></div>
-        <div className="mini-kpi"><span className="mini-kpi-icon tone-violet"><Icon name="chart" size={20}/></span><strong>{metrics.completion_roc_auc.toFixed(3)}</strong><small>ROC-AUC · finalización</small></div>
-        <div className="mini-kpi"><span className="mini-kpi-icon tone-orange"><Icon name="shield" size={20}/></span><strong>{(metrics.risk_recall * 100).toFixed(1)} %</strong><small>Recall · retiro, insuficiente</small></div>
+  return <div className="neural-page neural-focused-page">
+    <section className="neural-workbench panel">
+      <div className="panel-head"><div><span className="panel-eyebrow">ARQUITECTURA INTERACTIVA · 4 → 12 → 6 → 1</span><h2>Red en entrenamiento</h2></div><span className="neural-source-tag">{training ? `ÉPOCA ${epoch}` : lab ? 'PESOS ENTRENADOS' : 'LISTA PARA ENTRENAR'}</span></div>
+      <p className="neural-workbench-intro">Las cuatro entradas recorren dos capas ocultas hasta una salida. Los trazos representan las 126 conexiones del modelo; su color y brillo responden a los pesos y activaciones reales.</p>
+      <NeuralGraph network={liveNetwork} scenario={scenario} training={training}/>
+      <div className="neural-workbench-controls">
+        <button type="button" className="primary-button" disabled={training} onClick={() => void runTraining()}>{training ? `Entrenando · época ${epoch}` : lab ? 'Volver a entrenar' : 'Entrenar red'}</button>
+        <span>{lab ? `Prueba reservada ${Math.round(lab.testAccuracy * 100)} % · referencia ${Math.round(lab.baselineAccuracy * 100)} %` : '600 ejemplos generados · 420 entrenamiento · 90 validación · 90 prueba'}</span>
       </div>
-      <div className="neural-full panel"><div className="panel-head"><div><span className="panel-eyebrow">ARQUITECTURA IMPLEMENTADA EN PYTORCH</span><h2>Inspecciona cada etapa del modelo</h2></div><span className="neural-source-tag">CANDIDATO OFFLINE</span></div><NeuralArchitecture architecture={benchmark.architecture}/><p className="neural-diagram-note">Las dimensiones proceden de la configuración publicada; la inspección explica el modelo, no ejecuta una predicción.</p></div>
-      <section className="neural-training panel"><div className="panel-head"><div><span className="panel-eyebrow">ENTRENAMIENTO Y EVALUACIÓN</span><h2>Qué ocurrió con los datos</h2></div><span className="neural-source-tag">OULAD · VALIDACIÓN EXTERNA</span></div><div className="neural-training-steps"><div><span>01 · ENTRENAMIENTO</span><strong>{new Intl.NumberFormat('es-PE').format(benchmark.split.train)}</strong><p>Registros de la cohorte 2013B para ajustar los pesos.</p></div><div><span>02 · VALIDACIÓN</span><strong>{new Intl.NumberFormat('es-PE').format(benchmark.split.validation)}</strong><p>Cohorte 2013J para seleccionar la versión del modelo.</p></div><div><span>03 · PRUEBA</span><strong>{new Intl.NumberFormat('es-PE').format(benchmark.split.test)}</strong><p>Cohorte 2014J para medir el resultado sin volver a entrenar.</p></div></div><div className="neural-training-comparison"><div><span>ERROR BRIER · FINALIZACIÓN</span><strong>Red: {metrics.completion_brier.toFixed(3)} · Referencia: {metrics.completion_baseline_brier.toFixed(3)}</strong><p>Menor es mejor. En esta evaluación la red no superó a la referencia.</p></div><a href={benchmark.dataset_url} target="_blank" rel="noreferrer">Fuente de OULAD <Icon name="external" size={14}/></a></div></section>
-      <div className="neural-detail-grid">
-        <section className="panel neural-detail"><span className="panel-eyebrow">CONFIGURACIÓN</span><h3>Modelo multitarea</h3><p>{benchmark.architecture.steps} semanas × {benchmark.architecture.features} señales · GRU de {benchmark.architecture.gru_units} unidades · fusión de {benchmark.architecture.fusion_units} · {benchmark.architecture.outputs} salidas.</p><p className="neural-version">Versión {benchmark.model_version.slice(0, 12)}</p></section>
-        <section className="panel neural-detail"><span className="panel-eyebrow">ALCANCE EN EL PRODUCTO</span><h3>Inferencia deshabilitada</h3><p>La API solo publica el resumen versionado del experimento. No carga el archivo de pesos para calcular resultados individuales; las recomendaciones siguen usando reglas con revisión docente.</p></section>
+      {labError && <p role="alert" className="academic-message academic-error">{labError}</p>}
+      <div className="neural-workbench-bottom">
+        <div className="neural-inputs"><strong>Ajusta las entradas</strong><div className="neural-input-grid">{['Progreso', 'Evaluaciones', 'Visitas', 'Inactividad'].map((label, index) => <label key={label}>{label}<span>{Math.round(scenario[index] * 100)} %</span><input type="range" min="0" max="100" value={Math.round(scenario[index] * 100)} onChange={event => setScenario(old => old.map((value, i) => i === index ? Number(event.target.value) / 100 : value) as Features)}/></label>)}</div></div>
+        <div className="neural-answer"><span>SALIDA DE LA RED</span><strong>{(predictLab(liveNetwork, scenario) * 100).toFixed(1)} %</strong><small>{lab ? 'Calculada con los pesos entrenados' : 'Antes del entrenamiento'}</small></div>
       </div>
-      <div className="info-callout neural-validation"><Icon name="shield" size={22}/><p><strong>Validación para EduMaster pendiente.</strong> La calibración de finalización fue {metrics.completion_brier.toFixed(3)} frente a {metrics.completion_baseline_brier.toFixed(3)} del baseline y el recall de riesgo fue {(metrics.risk_recall * 100).toFixed(1)} %. Este candidato se evaluó offline con otra institución. El candidato externo no realiza predicciones ni se entrena en esta pantalla.</p></div>
-    </>}
-    <section className="neural-lab panel"><div className="panel-head"><div><span className="panel-eyebrow">LABORATORIO INTERACTIVO · DATOS GENERADOS</span><h2>Entrena una red neuronal aquí</h2></div><span className="neural-source-tag">MLP · 4 → 12 → 6 → 1</span></div><p>Este ejercicio independiente crea 600 ejemplos generados y ajusta pesos reales con retropropagación. Separa 420 para entrenar, 90 para validar y 90 para probar. Sirve para estudiar el algoritmo; sus ejemplos y resultados no son alumnos ni predicciones de EduMaster.</p><div className="neural-lab-controls"><button type="button" className="primary-button" disabled={training} onClick={() => void runTraining()}>{training ? `Entrenando · época ${epoch}` : lab ? 'Volver a entrenar' : 'Entrenar red de ejemplo'}</button><span>Semilla 27 · dos capas ocultas · error logarítmico</span></div>{labError && <p role="alert" className="academic-message academic-error">{labError}</p>}
-      {lab && <><div className="neural-lab-results"><div><span>PRUEBA RESERVADA</span><strong>{(lab.testAccuracy * 100).toFixed(1)} %</strong><small>Exactitud en 90 ejemplos no usados para ajustar pesos</small></div><div><span>REFERENCIA SIMPLE</span><strong>{(lab.baselineAccuracy * 100).toFixed(1)} %</strong><small>Predecir siempre la clase más frecuente</small></div><div><span>ERROR EN PRUEBA</span><strong>{lab.testLoss.toFixed(3)}</strong><small>Entropía cruzada, menor es mejor</small></div></div><div className="neural-lab-chart"><div><strong>Evolución del entrenamiento</strong><small>Azul: entrenamiento · turquesa: validación</small></div><svg viewBox="0 0 480 120" role="img" aria-label={`La pérdida de entrenamiento pasó de ${lab.history[0].trainLoss.toFixed(3)} a ${lab.history.at(-1)?.trainLoss.toFixed(3)}; validación terminó en ${lab.history.at(-1)?.validationLoss.toFixed(3)}`} preserveAspectRatio="none"><path d="M0 105 H480" stroke="#365e7b" fill="none"/><polyline fill="none" stroke="#398ef2" strokeWidth="3" points={lab.history.map((entry, index) => `${index * 480 / Math.max(1, lab.history.length - 1)},${Math.max(5, 110 - entry.trainLoss * 100)}`).join(' ')}/><polyline fill="none" stroke="#51dfd0" strokeWidth="3" points={lab.history.map((entry, index) => `${index * 480 / Math.max(1, lab.history.length - 1)},${Math.max(5, 110 - entry.validationLoss * 100)}`).join(' ')}/></svg><small>{lab.history.at(-1)?.epoch} épocas · primer y último registro: {lab.history[0].trainLoss.toFixed(3)} → {lab.history.at(-1)?.trainLoss.toFixed(3)} (entrenamiento), {lab.history[0].validationLoss.toFixed(3)} → {lab.history.at(-1)?.validationLoss.toFixed(3)} (validación).</small></div><div className="neural-lab-scenario"><div><strong>Prueba un escenario del ejercicio</strong><p>Ajusta las cuatro entradas; la salida cambia usando los pesos aprendidos. No describe a un estudiante real.</p></div><div className="neural-lab-sliders">{['Progreso', 'Evaluaciones', 'Visitas', 'Inactividad'].map((label, index) => <label key={label}>{label}<span>{Math.round(scenario[index] * 100)} %</span><input type="range" min="0" max="100" value={Math.round(scenario[index] * 100)} onChange={event => setScenario(old => old.map((value, i) => i === index ? Number(event.target.value) / 100 : value) as Features)}/></label>)}</div><div className="neural-lab-output"><span>RESULTADO DEL EJERCICIO</span><strong>{(predictLab(lab.network, scenario) * 100).toFixed(1)} %</strong><small>Estimación del patrón generado; no es un pronóstico académico real.</small></div></div></>}
+      <p className="neural-origin-note">Ejercicio con datos generados; no representa alumnos ni produce pronósticos académicos reales.</p>
     </section>
+    <details className="neural-more panel"><summary>Ver entrenamiento y evaluación <span>{lab ? `${lab.history.at(-1)?.epoch} épocas` : 'Metodología'}</span></summary><div className="neural-more-body"><p>Red MLP con dos capas ocultas (12 y 6 neuronas), activación tanh y salida sigmoide. La retropropagación ajusta 145 parámetros con descenso de gradiente y entropía cruzada. Los grupos de entrenamiento, validación y prueba se separan antes de ajustar los pesos.</p>{lab && <><div className="neural-more-stats"><div><small>ACIERTO EN PRUEBA</small><strong>{(lab.testAccuracy * 100).toFixed(1)} %</strong></div><div><small>REFERENCIA SIMPLE</small><strong>{(lab.baselineAccuracy * 100).toFixed(1)} %</strong></div><div><small>ERROR EN PRUEBA</small><strong>{lab.testLoss.toFixed(3)}</strong></div></div><div className="neural-compact-chart"><span>Pérdida por época · azul entrenamiento · turquesa validación</span><svg viewBox="0 0 480 100" role="img" aria-label={`La pérdida de entrenamiento pasó de ${lab.history[0].trainLoss.toFixed(3)} a ${lab.history.at(-1)?.trainLoss.toFixed(3)}`} preserveAspectRatio="none"><polyline fill="none" stroke="#398ef2" strokeWidth="3" points={lab.history.map((entry, index) => `${index * 480 / Math.max(1, lab.history.length - 1)},${Math.max(5, 100 - entry.trainLoss * 100)}`).join(' ')}/><polyline fill="none" stroke="#51dfd0" strokeWidth="3" points={lab.history.map((entry, index) => `${index * 480 / Math.max(1, lab.history.length - 1)},${Math.max(5, 100 - entry.validationLoss * 100)}`).join(' ')}/></svg></div></>}</div></details>
+    <details className="neural-more panel"><summary>Consultar el modelo externo GRU <span>OULAD · investigación</span></summary><div className="neural-more-body">{error ? <p role="alert">{error}</p> : !benchmark || !metrics ? <p>Consultando la evaluación externa…</p> : <><p>Otro modelo, implementado en PyTorch: seis semanas y cuatro señales por semana → GRU de 16 unidades → fusión de 24 → cuatro objetivos. Se evaluó con {new Intl.NumberFormat('es-PE').format(benchmark.examples)} registros públicos de OULAD ({new Intl.NumberFormat('es-PE').format(benchmark.split.train)} entrenamiento, {new Intl.NumberFormat('es-PE').format(benchmark.split.validation)} validación y {new Intl.NumberFormat('es-PE').format(benchmark.split.test)} prueba).</p><p>ROC-AUC de finalización: {metrics.completion_roc_auc.toFixed(3)}. Error Brier: {metrics.completion_brier.toFixed(3)} frente a {metrics.completion_baseline_brier.toFixed(3)} de referencia; no la superó. Recall de retiro: {(metrics.risk_recall * 100).toFixed(1)} %. Sus pesos no están cargados en producción y no se usa para estudiantes de EduMaster.</p><a href={benchmark.dataset_url} target="_blank" rel="noreferrer">Consultar fuente OULAD <Icon name="external" size={14}/></a></>}</div></details>
   </div>;
 }
 

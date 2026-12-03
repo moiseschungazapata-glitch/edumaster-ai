@@ -1,7 +1,7 @@
 /** Small neural training lab. Generated examples never represent real learners. */
 export type Features = [number, number, number, number];
 type Example = { features: Features; label: number };
-type Network = { first: number[][]; firstBias: number[]; second: number[][]; secondBias: number[]; output: number[]; outputBias: number };
+export type Network = { first: number[][]; firstBias: number[]; second: number[][]; secondBias: number[]; output: number[]; outputBias: number };
 export type TrainingResult = { network: Network; history: { epoch: number; trainLoss: number; validationLoss: number }[]; trainSize: number; validationSize: number; testSize: number; testAccuracy: number; baselineAccuracy: number; testLoss: number; seed: number };
 
 function random(seed: number) {
@@ -32,6 +32,7 @@ function initial(seed: number): Network {
     second: Array.from({ length: 6 }, () => Array.from({ length: 12 }, weight)), secondBias: Array(6).fill(0),
     output: Array.from({ length: 6 }, weight), outputBias: 0 };
 }
+export function createLabNetwork(seed = 27) { return initial(seed); }
 function forward(network: Network, features: Features) {
   const input = features.map(value => value - .5);
   const hidden1 = network.first.map((weights, index) => Math.tanh(weights.reduce((sum, value, i) => sum + value * input[i], network.firstBias[index])));
@@ -41,6 +42,11 @@ function forward(network: Network, features: Features) {
   return { input, hidden1, hidden2, probability };
 }
 export function predictLab(network: Network, features: Features) { return forward(network, features).probability; }
+export function inspectLab(network: Network, features: Features) {
+  const result = forward(network, features);
+  return { activations: [features, result.hidden1, result.hidden2, [result.probability]],
+    weights: [network.first, network.second, [network.output]] };
+}
 function loss(network: Network, examples: Example[]) {
   return examples.reduce((sum, { features, label }) => {
     const p = Math.min(1 - 1e-7, Math.max(1e-7, predictLab(network, features)));
@@ -63,7 +69,7 @@ function step(network: Network, { features, label }: Example, rate: number) {
     network.firstBias[j] -= rate * delta1[j];
   }
 }
-export async function trainLab(seed = 27, onProgress?: (epoch: number) => void, signal?: AbortSignal): Promise<TrainingResult> {
+export async function trainLab(seed = 27, onProgress?: (epoch: number, network: Network) => void, signal?: AbortSignal): Promise<TrainingResult> {
   const { train, validation, test } = generate(seed);
   const network = initial(seed);
   const rng = random(seed ^ 0x12345678);
@@ -84,7 +90,7 @@ export async function trainLab(seed = 27, onProgress?: (epoch: number) => void, 
       history.push({ epoch, trainLoss, validationLoss });
       if (validationLoss < bestLoss - .0005) { bestLoss = validationLoss; best = structuredClone(network); stale = 0; }
       else stale++;
-      onProgress?.(epoch);
+      onProgress?.(epoch, structuredClone(network));
       // Yield to the browser so progress and cancellation remain responsive.
       await new Promise<void>(resolve => setTimeout(resolve, 0));
       if (stale >= 8) break;
