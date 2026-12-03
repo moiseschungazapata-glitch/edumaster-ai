@@ -5,7 +5,14 @@ psycopg[binary]<4,>=3.2
 PyJWT[crypto]<3,>=2.9
 alembic<2,>=1.13
 python-dotenv<2,>=1
+qrcode<9,>=8
 
 [dev]
 pytest<10,>=8
 httpx<1,>=0.27
+
+[ml]
+torch<3,>=2.5
+scikit-learn<2,>=1.5
+mlflow<4,>=2.15
+PyYAML<7,>=6
