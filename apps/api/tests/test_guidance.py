@@ -11,7 +11,7 @@ from app.core.security import get_identity
 from app.main import app
 
 
-def test_guidance_lifecycle_review_feedback_and_tenant_boundary():
+def test_guidance_lifecycle_review_feedback_and_tenant_boundary(monkeypatch):
     db_engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(db_engine)
     org, other = uuid.uuid4(), uuid.uuid4()
@@ -38,6 +38,13 @@ def test_guidance_lifecycle_review_feedback_and_tenant_boundary():
     app.dependency_overrides[get_identity] = lambda: {"sub": str(current["id"]), "role": "authenticated"}
     try:
         with TestClient(app) as client:
+            monkeypatch.delenv("CLOUDFLARE_AI_ENABLED", raising=False)
+            assert client.get("/api/v1/guidance/tutor/status").json()["configured"] is False
+            monkeypatch.setenv("CLOUDFLARE_AI_ENABLED", "1")
+            monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "a" * 32)
+            monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
+            assert client.get("/api/v1/guidance/tutor/status").json()["configured"] is True
+            monkeypatch.delenv("CLOUDFLARE_AI_ENABLED")
             status = client.get("/api/v1/guidance/model/status").json()
             assert status["status"] == "external_validation_only" and status["prediction_enabled"] is False
             assert status["benchmark"]["examples"] == 17434
@@ -82,6 +89,7 @@ def test_guidance_lifecycle_review_feedback_and_tenant_boundary():
             assert client.post(f"/api/v1/guidance/reviews/{item_id}",
                                json={"decision": "approve"}).status_code == 404
             current["id"] = teacher
+            assert client.get("/api/v1/guidance/tutor/status").status_code == 403
             assert len(client.get("/api/v1/guidance/reviews").json()["recommendations"]) == 1
             approved = client.post(f"/api/v1/guidance/reviews/{item_id}",
                                    json={"decision": "approve", "note": "Adelante"}).json()

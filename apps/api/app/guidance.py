@@ -18,7 +18,7 @@ from app.core.db import get_db
 from app.core.models import Activity, Attempt, Course, Enrollment, Lesson, LessonProgress, Profile, Recommendation
 from app.core.security import get_current_profile
 from app.audit import record as audit_record
-from app.ai_tutor import explain as explain_with_ai
+from app.ai_tutor import available as ai_available, explain as explain_with_ai
 
 router = APIRouter(prefix="/guidance", tags=["guidance"])
 REVIEWERS = {"superadmin", "admin", "coordinator", "teacher"}
@@ -317,6 +317,12 @@ def review(item_id: uuid.UUID, data: ReviewInput, profile: Profile = Depends(get
     audit_record(db, profile, f"recommendation_{data.decision}", "recommendation", item.id)
     db.commit()
     return _serialize(db, item)
+
+
+@router.get("/tutor/status")
+def tutor_status(profile: Profile = Depends(get_current_profile)):
+    _student(profile)
+    return {"configured": ai_available(), "provider": "Cloudflare Workers AI"}
 
 
 @router.post("/tutor")

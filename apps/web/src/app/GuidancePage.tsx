@@ -10,6 +10,13 @@ type Suggestion = {
 };
 type Answer = { answer: string; explanation: string; source: string; course_id: string | null; model_version: null };
 type ResponseList = { recommendations: Suggestion[]; summary?: { total: number; accepted: number; useful: number } };
+type TutorStatus = { configured: boolean; provider: string };
+type TutorTurn = { question: string; response: Answer };
+const tutorExamples = [
+  { label: 'Comprender un concepto', question: 'Explícame qué es una red neuronal con un ejemplo sencillo.', mark: '✦' },
+  { label: 'Consultar mi avance', question: '¿Cuál es mi progreso en mis cursos?', mark: '◫' },
+  { label: 'Preparar una evaluación', question: '¿Qué evaluación tengo pendiente?', mark: '✓' },
+];
 
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const session = (await supabase?.auth.getSession())?.data.session;
@@ -49,18 +56,28 @@ export default function GuidancePage({ section, profile, onNavigate }: {
   const [busy, setBusy] = useState(false);
   const [question, setQuestion] = useState('');
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
-  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [turns, setTurns] = useState<TutorTurn[]>([]);
+  const [tutorStatus, setTutorStatus] = useState<'checking' | 'configured' | 'disabled' | 'unavailable'>('checking');
   const reload = useCallback(async () => {
     const result = await request<ResponseList>(student ? '/recommendations' : '/reviews');
     setItems(result.recommendations); setSummary(result.summary);
   }, [student]);
   useEffect(() => {
+    if (section !== 'recommendations') { setLoading(false); return; }
     let active = true;
     setLoading(true);
     void reload().catch(e => { if (active) setError((e as Error).message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [reload]);
+  }, [reload, section]);
+  useEffect(() => {
+    if (section !== 'tutor' || !student) return;
+    let active = true;
+    void request<TutorStatus>('/tutor/status').then(result => {
+      if (active) setTutorStatus(result.configured ? 'configured' : 'disabled');
+    }).catch(() => { if (active) setTutorStatus('unavailable'); });
+    return () => { active = false; };
+  }, [section, student]);
 
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true); setError('');
@@ -71,37 +88,65 @@ export default function GuidancePage({ section, profile, onNavigate }: {
   };
   const ask = (event: FormEvent) => {
     event.preventDefault();
-    void run(async () => setAnswer(await request<Answer>('/tutor', 'POST', { question })));
+    const submitted = question.trim();
+    if (!submitted || busy) return;
+    setBusy(true); setError('');
+    void request<Answer>('/tutor', 'POST', { question: submitted })
+      .then(response => { setTurns(previous => [...previous, { question: submitted, response }]); setQuestion(''); })
+      .catch(e => setError((e as Error).name === 'TimeoutError'
+        ? 'La API tardó demasiado en responder. Inténtalo de nuevo.' : (e as Error).message))
+      .finally(() => setBusy(false));
   };
   if (!student && !['teacher', 'coordinator', 'admin', 'superadmin'].includes(profile.role)) {
     return <p role="alert">Esta sección requiere una cuenta académica autorizada.</p>;
   }
+  if (section === 'tutor') return <div className="tutor-page">
+    <header className="tutor-hero">
+      <div className="tutor-hero-copy">
+        <span className="tutor-kicker"><span className="tutor-kicker-dot"/> EDUMASTER INTELLIGENCE</span>
+        <h2>Aprende con una guía <em>a tu medida.</em></h2>
+        <p>Consulta tu progreso con datos académicos reales o pide una explicación clara de cualquier concepto. Cada respuesta indica de dónde viene.</p>
+        <div className="tutor-hero-tags"><span>✦ Explicaciones con Cloudflare</span><span>◫ Progreso desde EduMaster</span></div>
+      </div>
+      <div className="tutor-orbit" aria-hidden="true"><div className="tutor-orbit-ring"><div className="tutor-orbit-core">✦</div></div><span className="tutor-orbit-label tutor-orbit-label--top">APRENDER</span><span className="tutor-orbit-label tutor-orbit-label--bottom">COMPRENDER</span></div>
+    </header>
+    <div className="tutor-layout">
+      <section className="panel tutor-workspace" aria-label="Conversación con IA Tutor">
+        <div className="tutor-workspace-head"><div><span className="panel-eyebrow">TU ESPACIO DE APRENDIZAJE</span><h2>Conversa con IA Tutor</h2></div>
+          {student && <span className={`tutor-status tutor-status--${tutorStatus}`}><i/>{tutorStatus === 'configured' ? 'Cloudflare configurado' : tutorStatus === 'checking' ? 'Comprobando conexión' : tutorStatus === 'disabled' ? 'IA no configurada' : 'Estado no disponible'}</span>}
+        </div>
+        {!student ? <div className="tutor-empty"><span className="tutor-empty-symbol">◈</span><h3>Orientación para estudiantes</h3><p>Los docentes pueden revisar y aprobar sugerencias académicas desde Recomendaciones.</p><button className="outline-button" onClick={() => onNavigate('recommendations')}>Revisar sugerencias →</button></div>
+          : <>
+          <div className="tutor-conversation" aria-live="polite">
+            {turns.length === 0 && <div className="tutor-empty"><span className="tutor-empty-symbol">✦</span><h3>¿Qué te gustaría aprender hoy?</h3><p>Empieza con un tema que quieras entender o consulta cómo avanzas en tus cursos.</p>
+              <div className="tutor-examples">{tutorExamples.map(example => <button type="button" key={example.label} onClick={() => setQuestion(example.question)}><span>{example.mark}</span><strong>{example.label}</strong><small>{example.question}</small></button>)}</div>
+            </div>}
+            {turns.map((turn, index) => <div className="tutor-turn" key={index}>
+              <div className="tutor-user-message"><span>Tú</span><p>{turn.question}</p></div>
+              <article className="tutor-ai-message"><div className="tutor-message-heading"><span className="tutor-message-avatar">✦</span><strong>IA Tutor</strong><span className="tutor-source">{turn.response.source === 'cloudflare-workers-ai' ? '✦ Cloudflare Workers AI' : '◫ Guía de EduMaster'}</span></div>
+                <p>{turn.response.answer}</p><small>{turn.response.explanation}</small>
+                {turn.response.course_id && <button className="text-link" onClick={() => onNavigate('courses')}>Ir al curso →</button>}
+              </article>
+            </div>)}
+            {busy && <div className="tutor-thinking" role="status"><span className="tutor-thinking-dots" aria-hidden="true">✦</span>Preparando tu respuesta…</div>}
+          </div>
+          <form className="tutor-composer" onSubmit={ask}><label htmlFor="tutor-question">Escribe tu pregunta</label><div className="tutor-composer-row"><textarea id="tutor-question" value={question} minLength={2} maxLength={500} rows={2} onChange={e => setQuestion(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} placeholder="Ejemplo: Explícame cómo funciona una red neuronal…" required/><button className="primary-button" type="submit" disabled={busy || question.trim().length < 2}>Enviar <span aria-hidden="true">↗</span></button></div><small>Enter para enviar · Shift + Enter para una nueva línea · Máximo 500 caracteres</small></form>
+          </>}
+        {error && <div role="alert" className="academic-message academic-error tutor-error">{error}</div>}
+      </section>
+      <aside className="tutor-aside" aria-label="Información del tutor">
+        <section className="panel tutor-aside-card"><span className="panel-eyebrow">DOS FORMAS DE AYUDARTE</span><h3>Una respuesta con origen claro.</h3><div className="tutor-method"><span className="tutor-method-icon tutor-method-icon--ai">✦</span><div><strong>Conceptos y explicaciones</strong><p>Cloudflare genera explicaciones para ayudarte a comprender un tema.</p></div></div><div className="tutor-method"><span className="tutor-method-icon tutor-method-icon--data">◫</span><div><strong>Tu avance académico</strong><p>EduMaster consulta tus cursos, lecciones y evaluaciones guardadas.</p></div></div></section>
+        <section className="panel tutor-aside-card tutor-privacy"><span className="panel-eyebrow">PRIVACIDAD Y ALCANCE</span><h3>Tu información académica permanece aquí.</h3><p>Para explicar un concepto, solo se envía el texto de tu pregunta a Cloudflare. No se envían tus notas, perfil ni historial académico. Evita escribir datos personales en tu pregunta.</p><p>Las respuestas generadas pueden equivocarse. Las recomendaciones de cursos requieren revisión docente.</p><button className="text-link" onClick={() => onNavigate('recommendations')}>Ver recomendaciones →</button></section>
+      </aside>
+    </div>
+  </div>;
   return <div className="guidance-page">
     <section className="panel academic-panel">
       <span className="panel-eyebrow">ORIENTACIÓN ACADÉMICA · {student ? 'ESTUDIANTE' : 'REVISIÓN DOCENTE'}</span>
-      <h2>{section === 'tutor' ? 'Guía de aprendizaje' : student ? 'Tus sugerencias' : 'Sugerencias para revisar'}</h2>
+      <h2>{student ? 'Tus sugerencias' : 'Sugerencias para revisar'}</h2>
       <p>La guía consulta tus matrículas, lecciones y evaluaciones reales. Las sugerencias de próximos cursos requieren revisión docente. El modelo neuronal externo aún no está autorizado para predecir resultados de estudiantes de EduMaster.</p>
-      {section === 'tutor' && <p>Para explicar conceptos generales, si la IA está habilitada, se enviará tu pregunta a Cloudflare. No escribas nombres, correos ni información personal en ella. Tu perfil y tus calificaciones no se envían.</p>}
       {student && section === 'recommendations' && <button className="primary-button" disabled={busy}
         onClick={() => void run(() => request('/recommendations/refresh', 'POST'))}>Buscar sugerencias</button>}
-      {section === 'tutor' && student && <form className="guidance-question" onSubmit={ask}>
-        <label htmlFor="guidance-question">Pregunta por tu progreso, evaluaciones o pide que te explique un concepto</label>
-        <div><input id="guidance-question" value={question} minLength={2} maxLength={500}
-          onChange={e => setQuestion(e.target.value)} placeholder="¿Qué curso puedo seguir?" required/>
-          <button className="primary-button" disabled={busy}>Consultar</button></div>
-        <div className="guidance-actions" aria-label="Preguntas de ejemplo">
-          {['¿Cuál es mi progreso?', '¿Qué evaluación tengo pendiente?', '¿Qué curso sigo?'].map(example =>
-            <button key={example} type="button" className="outline-button" onClick={() => setQuestion(example)}>{example}</button>)}
-        </div>
-      </form>}
-      {answer && section === 'tutor' && <div className="academic-message" role="status">
-        <strong>{answer.source === 'cloudflare-workers-ai' ? 'Explicación generada por IA' : 'Orientación basada en datos'}</strong><p>{answer.answer}</p><small>{answer.explanation}</small>
-        {answer.course_id && <p><button className="text-link" onClick={() => onNavigate('courses')}>Ir a cursos →</button></p>}
-      </div>}
-      {section === 'tutor' && student && <button className="text-link"
-        onClick={() => onNavigate('recommendations')}>Ver todas mis sugerencias →</button>}
-      {section === 'tutor' && !student && <button className="text-link"
-        onClick={() => onNavigate('recommendations')}>Revisar sugerencias de mis cursos →</button>}
       {loading && <p role="status">Cargando sugerencias…</p>}
       {error && <div role="alert" className="academic-message academic-error">{error}</div>}
     </section>
