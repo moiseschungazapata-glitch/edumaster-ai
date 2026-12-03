@@ -39,8 +39,14 @@ class FeedbackInput(BaseModel):
     useful: bool
 
 
+class TutorHistoryTurn(BaseModel):
+    question: str = Field(min_length=2, max_length=500)
+    answer: str = Field(min_length=1, max_length=1000)
+
+
 class TutorInput(BaseModel):
     question: str = Field(min_length=2, max_length=500)
+    history: list[TutorHistoryTurn] = Field(default_factory=list, max_length=3)
 
 
 def _student(profile: Profile):
@@ -117,6 +123,8 @@ def _student_course_context(db: Session, profile: Profile, question: str):
                                    if not unicodedata.combining(letter))
     text = normalized(question)
     if not any(word in text for word in ("progreso", "avance", "leccion", "evaluacion", "pendiente")):
+        return None
+    if not re.search(r"\b(?:mi|mis|mio|mias|tengo|estoy)\b", text):
         return None
     rows = db.execute(select(Enrollment, Course).join(Course, Course.id == Enrollment.course_id).where(
         Enrollment.student_id == profile.id, Course.institution_id == profile.institution_id,
@@ -335,20 +343,18 @@ def guided_answer(data: TutorInput, profile: Profile = Depends(get_current_profi
         return {**context, "source": SOURCE, "model_version": None}
     question = "".join(letter for letter in unicodedata.normalize("NFKD", data.question.casefold())
                        if not unicodedata.combining(letter))
-    if re.search(r"\b(?:explica(?:me)?|define|que es|como funciona|ayudame a entender)\b", question):
+    asking_for_academic_guidance = bool(re.search(
+        r"\b(?:mi|mis)\b.{0,80}\b(?:curso\w*|estudi\w*|recomend\w*)\b|"
+        r"\b(?:que curso sigo|que estudiar)\b", question))
+    if not asking_for_academic_guidance or re.search(r"\b(?:explica(?:me)?|define|que es|como funciona|ayudame a entender)\b", question):
         try:
-            explanation = explain_with_ai(data.question)
+            explanation = explain_with_ai(data.question, [turn.model_dump() for turn in data.history])
         except CloudflareAIError as error:
             raise HTTPException(503, str(error)) from None
         if explanation is None:
             raise HTTPException(503, "El tutor de Cloudflare no está configurado en la API publicada.")
         return {"answer": explanation, "source": "cloudflare-workers-ai", "model_version": None,
-                "course_id": None, "explanation": "Explicación general generada por IA. No utiliza tu perfil, notas ni progreso y puede contener errores."}
-    if not any(word in data.question.lower() for word in
-               ("curso", "estudi", "recomend", "progreso", "seguir", "aprender")):
-        return {"answer": "Solo puedo orientar sobre tus cursos y sugerencias revisadas. Para otras preguntas, consulta a tu docente.",
-                "source": SOURCE, "model_version": None, "course_id": None,
-                "explanation": "Guía limitada basada en reglas; no utiliza un modelo generativo."}
+                "course_id": None, "explanation": "Respuesta generada por IA. No utiliza tu perfil, notas ni progreso y puede contener errores."}
     approved = next((item for item in _my_items(db, profile)
                      if item.status == "new" and item.review_status == "approved"
                      and not _expires(item, datetime.now(timezone.utc))), None)

@@ -78,7 +78,7 @@ const PAGE: Record<string, { title: string; eyebrow: string; desc: string }> = {
   community: { title: 'Comunidad', eyebrow: 'EXPERIENCIA ACADÉMICA', desc: 'Conversaciones que conectan a docentes y estudiantes.' },
   analytics: { title: 'Analítica educativa', eyebrow: 'INTELIGENCIA', desc: 'Señales y tendencias para comprender cómo se aprende.' },
   skills: { title: 'Dominio de habilidades', eyebrow: 'INTELIGENCIA', desc: 'Evidencias de aprendizaje por competencia y nivel.' },
-  tutor: { title: 'IA Tutor', eyebrow: 'INTELIGENCIA', desc: 'Orientación personalizada con motivos claros y revisión humana.' },
+  tutor: { title: 'IA Tutor', eyebrow: 'INTELIGENCIA', desc: 'Conversa sobre cualquier tema y consulta tu avance académico.' },
   neural: { title: 'Arquitectura neuronal', eyebrow: 'INTELIGENCIA', desc: 'Explora visualmente las capas y el flujo de un modelo.' },
   recommendations: { title: 'Recomendaciones', eyebrow: 'INTELIGENCIA', desc: 'Próximos pasos sugeridos para cada ruta de aprendizaje.' },
   activity: { title: 'Actividad y avisos', eyebrow: 'SISTEMA', desc: 'Eventos recientes y notificaciones de la plataforma.' },

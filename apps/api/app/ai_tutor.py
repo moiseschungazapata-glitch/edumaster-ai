@@ -1,6 +1,6 @@
-"""Optional, bounded academic explanations using Cloudflare Workers AI.
+"""Optional general conversation using Cloudflare Workers AI.
 
-Only the student's question is sent. Academic records and profile data stay in EduMaster.
+Only general questions and prior AI explanations are sent. Academic records stay in EduMaster.
 """
 import json
 import logging
@@ -9,7 +9,7 @@ import re
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-# Instruct text model: short academic answers do not spend the completion budget on reasoning.
+# Instruct text model: short answers do not spend the completion budget on reasoning.
 MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct"
 logger = logging.getLogger("edumaster.ai_tutor")
 
@@ -24,20 +24,25 @@ def available() -> bool:
             bool(os.getenv("CLOUDFLARE_API_TOKEN")))
 
 
-def explain(question: str) -> str | None:
+def explain(question: str, history: list[dict[str, str]] | None = None) -> str | None:
     """Return a concise explanation; report provider failures without leaking secrets."""
     if not available():
         return None
     account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
     token = os.environ["CLOUDFLARE_API_TOKEN"]
+    messages = [{"role": "system", "content":
+                 "Eres el asistente conversacional de EduMaster. Responde en español a preguntas de cualquier tema "
+                 "y a sus seguimientos, con claridad y cercanía. Puedes conversar también sobre temas no académicos. "
+                 "No afirmes tener acceso al perfil, las calificaciones, el progreso o los cursos del alumno: "
+                 "no recibes esos datos. No inventes datos personales ni recomendaciones académicas revisadas. "
+                 "Reconoce la incertidumbre cuando corresponda y no solicites datos personales."}]
+    for turn in (history or [])[-3:]:
+        messages.extend(({"role": "user", "content": turn["question"][:500]},
+                         {"role": "assistant", "content": turn["answer"][:1000]}))
+    messages.append({"role": "user", "content": question})
     payload = json.dumps({
         "model": MODEL,
-        "messages": [
-            {"role": "system", "content": "Eres un tutor académico en español. Explica conceptos de forma breve y clara. "
-             "No inventes datos del alumno, calificaciones, progreso, cursos ni recomendaciones personales. "
-             "Si no sabes algo, dilo. No pidas datos personales."},
-            {"role": "user", "content": question},
-        ],
+        "messages": messages,
         "max_completion_tokens": 350,
         "stream": False,
     }).encode("utf-8")

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import Markdown from 'react-markdown';
 import { apiBaseUrl, supabase, type Profile } from './auth';
+import tutorRobot from '../assets/edumaster-robot.webp';
 
 type Suggestion = {
   id: string; course_id: string; course_title: string; kind: string;
@@ -13,9 +15,9 @@ type ResponseList = { recommendations: Suggestion[]; summary?: { total: number; 
 type TutorStatus = { configured: boolean; provider: string };
 type TutorTurn = { question: string; response: Answer };
 const tutorExamples = [
-  { label: 'Comprender un concepto', question: 'Explícame qué es una red neuronal con un ejemplo sencillo.', mark: '✦' },
+  { label: 'Pregunta lo que quieras', question: 'Cuéntame un dato curioso sobre el océano.', mark: '✦' },
   { label: 'Consultar mi avance', question: '¿Cuál es mi progreso en mis cursos?', mark: '◫' },
-  { label: 'Preparar una evaluación', question: '¿Qué evaluación tengo pendiente?', mark: '✓' },
+  { label: 'Aprender algo nuevo', question: 'Explícame qué es una red neuronal con un ejemplo sencillo.', mark: '✓' },
 ];
 
 async function request<T>(path: string, method = 'GET', body?: unknown, timeoutMs = 15000): Promise<T> {
@@ -91,7 +93,9 @@ export default function GuidancePage({ section, profile, onNavigate }: {
     const submitted = question.trim();
     if (!submitted || busy) return;
     setBusy(true); setError('');
-    void request<Answer>('/tutor', 'POST', { question: submitted }, 45000)
+    const history = turns.filter(turn => turn.response.source === 'cloudflare-workers-ai').slice(-3)
+      .map(turn => ({ question: turn.question, answer: turn.response.answer.slice(0, 1000) }));
+    void request<Answer>('/tutor', 'POST', { question: submitted, history }, 45000)
       .then(response => { setTurns(previous => [...previous, { question: submitted, response }]); setQuestion(''); })
       .catch(e => setError((e as Error).name === 'TimeoutError'
         ? 'La API tardó demasiado en responder. Inténtalo de nuevo.' : (e as Error).message))
@@ -104,11 +108,11 @@ export default function GuidancePage({ section, profile, onNavigate }: {
     <header className="tutor-hero">
       <div className="tutor-hero-copy">
         <span className="tutor-kicker"><span className="tutor-kicker-dot"/> EDUMASTER INTELLIGENCE</span>
-        <h2>Aprende con una guía <em>a tu medida.</em></h2>
-        <p>Consulta tu progreso con datos académicos reales o pide una explicación clara de cualquier concepto. Cada respuesta indica de dónde viene.</p>
-        <div className="tutor-hero-tags"><span>✦ Explicaciones con Cloudflare</span><span>◫ Progreso desde EduMaster</span></div>
+        <h2>Una idea, una duda, <em>una conversación.</em></h2>
+        <p>Conversa sobre cualquier tema con la IA o consulta tu avance académico con datos reales de EduMaster. Cada respuesta muestra su origen.</p>
+        <div className="tutor-hero-tags"><span>✦ Conversación con Cloudflare</span><span>◫ Progreso desde EduMaster</span></div>
       </div>
-      <div className="tutor-orbit" aria-hidden="true"><div className="tutor-orbit-ring"><div className="tutor-orbit-core">✦</div></div><span className="tutor-orbit-label tutor-orbit-label--top">APRENDER</span><span className="tutor-orbit-label tutor-orbit-label--bottom">COMPRENDER</span></div>
+      <div className="tutor-orbit" aria-hidden="true"><div className="tutor-orbit-ring"/><img className="tutor-robot tutor-robot--hero" src={tutorRobot} alt=""/><span className="tutor-orbit-label tutor-orbit-label--top">PREGUNTA</span><span className="tutor-orbit-label tutor-orbit-label--bottom">EXPLORA</span></div>
     </header>
     <div className="tutor-layout">
       <section className="panel tutor-workspace" aria-label="Conversación con IA Tutor">
@@ -118,25 +122,25 @@ export default function GuidancePage({ section, profile, onNavigate }: {
         {!student ? <div className="tutor-empty"><span className="tutor-empty-symbol">◈</span><h3>Orientación para estudiantes</h3><p>Los docentes pueden revisar y aprobar sugerencias académicas desde Recomendaciones.</p><button className="outline-button" onClick={() => onNavigate('recommendations')}>Revisar sugerencias →</button></div>
           : <>
           <div className="tutor-conversation" aria-live="polite">
-            {turns.length === 0 && <div className="tutor-empty"><span className="tutor-empty-symbol">✦</span><h3>¿Qué te gustaría aprender hoy?</h3><p>Empieza con un tema que quieras entender o consulta cómo avanzas en tus cursos.</p>
+            {turns.length === 0 && <div className="tutor-empty"><img className="tutor-robot tutor-robot--empty" src={tutorRobot} alt="Mascota robot de EduMaster"/><h3>¿De qué te gustaría hablar hoy?</h3><p>Pregúntame sobre cualquier tema o consulta cómo avanzas en tus cursos.</p>
               <div className="tutor-examples">{tutorExamples.map(example => <button type="button" key={example.label} onClick={() => setQuestion(example.question)}><span>{example.mark}</span><strong>{example.label}</strong><small>{example.question}</small></button>)}</div>
             </div>}
             {turns.map((turn, index) => <div className="tutor-turn" key={index}>
               <div className="tutor-user-message"><span>Tú</span><p>{turn.question}</p></div>
-              <article className="tutor-ai-message"><div className="tutor-message-heading"><span className="tutor-message-avatar">✦</span><strong>IA Tutor</strong><span className="tutor-source">{turn.response.source === 'cloudflare-workers-ai' ? '✦ Cloudflare Workers AI' : '◫ Guía de EduMaster'}</span></div>
-                <p>{turn.response.answer}</p><small>{turn.response.explanation}</small>
+              <article className="tutor-ai-message"><div className="tutor-message-heading"><span className="tutor-message-avatar"><img src={tutorRobot} alt=""/></span><strong>IA Tutor</strong><span className="tutor-source">{turn.response.source === 'cloudflare-workers-ai' ? '✦ Cloudflare Workers AI' : '◫ Guía de EduMaster'}</span></div>
+                <div className="tutor-markdown"><Markdown skipHtml allowedElements={['p','strong','em','ul','ol','li','h2','h3','h4','blockquote','code','pre','br']}>{turn.response.answer}</Markdown></div><small>{turn.response.explanation}</small>
                 {turn.response.course_id && <button className="text-link" onClick={() => onNavigate('courses')}>Ir al curso →</button>}
               </article>
             </div>)}
             {busy && <div className="tutor-thinking" role="status"><span className="tutor-thinking-dots" aria-hidden="true">✦</span>Preparando tu respuesta…</div>}
           </div>
-          <form className="tutor-composer" onSubmit={ask}><label htmlFor="tutor-question">Escribe tu pregunta</label><div className="tutor-composer-row"><textarea id="tutor-question" value={question} minLength={2} maxLength={500} rows={2} onChange={e => setQuestion(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} placeholder="Ejemplo: Explícame cómo funciona una red neuronal…" required/><button className="primary-button" type="submit" disabled={busy || question.trim().length < 2}>Enviar <span aria-hidden="true">↗</span></button></div><small>Enter para enviar · Shift + Enter para una nueva línea · Máximo 500 caracteres</small></form>
+          <form className="tutor-composer" onSubmit={ask}><label htmlFor="tutor-question">Escribe tu pregunta</label><div className="tutor-composer-row"><textarea id="tutor-question" value={question} minLength={2} maxLength={500} rows={2} onChange={e => setQuestion(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} placeholder="Pregúntame lo que quieras…" required/><button className="primary-button" type="submit" disabled={busy || question.trim().length < 2}>Enviar <span aria-hidden="true">↗</span></button></div><small>Enter para enviar · Shift + Enter para una nueva línea · Máximo 500 caracteres</small></form>
           </>}
         {error && <div role="alert" className="academic-message academic-error tutor-error">{error}</div>}
       </section>
       <aside className="tutor-aside" aria-label="Información del tutor">
-        <section className="panel tutor-aside-card"><span className="panel-eyebrow">DOS FORMAS DE AYUDARTE</span><h3>Una respuesta con origen claro.</h3><div className="tutor-method"><span className="tutor-method-icon tutor-method-icon--ai">✦</span><div><strong>Conceptos y explicaciones</strong><p>Cloudflare genera explicaciones para ayudarte a comprender un tema.</p></div></div><div className="tutor-method"><span className="tutor-method-icon tutor-method-icon--data">◫</span><div><strong>Tu avance académico</strong><p>EduMaster consulta tus cursos, lecciones y evaluaciones guardadas.</p></div></div></section>
-        <section className="panel tutor-aside-card tutor-privacy"><span className="panel-eyebrow">PRIVACIDAD Y ALCANCE</span><h3>Tu información académica permanece aquí.</h3><p>Para explicar un concepto, solo se envía el texto de tu pregunta a Cloudflare. No se envían tus notas, perfil ni historial académico. Evita escribir datos personales en tu pregunta.</p><p>Las respuestas generadas pueden equivocarse. Las recomendaciones de cursos requieren revisión docente.</p><button className="text-link" onClick={() => onNavigate('recommendations')}>Ver recomendaciones →</button></section>
+        <section className="panel tutor-aside-card"><span className="panel-eyebrow">DOS FORMAS DE AYUDARTE</span><h3>Una respuesta con origen claro.</h3><div className="tutor-method"><span className="tutor-method-icon tutor-method-icon--ai">✦</span><div><strong>Conversación abierta</strong><p>Cloudflare responde a preguntas generales, creativas y de aprendizaje.</p></div></div><div className="tutor-method"><span className="tutor-method-icon tutor-method-icon--data">◫</span><div><strong>Tu avance académico</strong><p>EduMaster consulta tus cursos, lecciones y evaluaciones guardadas.</p></div></div></section>
+        <section className="panel tutor-aside-card tutor-privacy"><span className="panel-eyebrow">PRIVACIDAD Y ALCANCE</span><h3>Tu información académica permanece aquí.</h3><p>En las preguntas generales se envía el texto y hasta tres intercambios previos con la IA a Cloudflare. No se envían tus notas, perfil ni progreso; evita escribir datos personales en tu pregunta.</p><p>Las respuestas generadas pueden equivocarse. Las recomendaciones de cursos requieren revisión docente.</p><button className="text-link" onClick={() => onNavigate('recommendations')}>Ver recomendaciones →</button></section>
       </aside>
     </div>
   </div>;

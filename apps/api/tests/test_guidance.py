@@ -46,7 +46,7 @@ def test_guidance_lifecycle_review_feedback_and_tenant_boundary(monkeypatch):
             monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
             assert client.get("/api/v1/guidance/tutor/status").json()["configured"] is True
             monkeypatch.delenv("CLOUDFLARE_AI_ENABLED")
-            def fail_provider(_question):
+            def fail_provider(_question, _history):
                 raise CloudflareAIError("Cloudflare alcanzó el límite de solicitudes o la cuota.")
             with monkeypatch.context() as temporary:
                 temporary.setattr("app.guidance.explain_with_ai", fail_provider)
@@ -76,12 +76,26 @@ def test_guidance_lifecycle_review_feedback_and_tenant_boundary(monkeypatch):
             assert "predicción" in progress_answer["explanation"]
             from app import guidance
             original_explain = guidance.explain_with_ai
-            guidance.explain_with_ai = lambda question: "Es la conversión de luz en energía química." if "fotosíntesis" in question else None
+            captured = []
+            def fake_explain(question, history):
+                captured.append((question, history))
+                return "Es la conversión de luz en energía química."
+            guidance.explain_with_ai = fake_explain
             try:
                 concept = client.post("/api/v1/guidance/tutor", json={"question": "Explícame la fotosíntesis"}).json()
                 assert concept["source"] == "cloudflare-workers-ai"
                 assert "luz" in concept["answer"] and concept["course_id"] is None
                 assert "no utiliza tu perfil" in concept["explanation"].lower()
+                follow_up = client.post("/api/v1/guidance/tutor", json={
+                    "question": "¿El overfitting tiene algo que ver?",
+                    "history": [{"question": "Explícame una red neuronal", "answer": "Una red con capas."}],
+                }).json()
+                assert follow_up["source"] == "cloudflare-workers-ai"
+                assert captured[-1][1] == [{"question": "Explícame una red neuronal", "answer": "Una red con capas."}]
+                for general_question in ("Cuéntame un chiste", "¿Cómo aprender a cocinar?", "¿Qué es una evaluación?"):
+                    general = client.post("/api/v1/guidance/tutor", json={"question": general_question}).json()
+                    assert general["source"] == "cloudflare-workers-ai"
+                    assert captured[-1][0] == general_question
             finally:
                 guidance.explain_with_ai = original_explain
             current["id"] = outsider

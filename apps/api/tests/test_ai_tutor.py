@@ -39,7 +39,15 @@ def test_ai_sends_question_only_and_handles_quota(monkeypatch):
     request, timeout = sent[0]
     payload = json.loads(request.data)
     assert payload["model"] == "@cf/mistralai/mistral-small-3.1-24b-instruct"
+    assert "cualquier tema" in payload["messages"][0]["content"]
     assert payload["messages"][-1] == {"role": "user", "content": "Explica la fotosíntesis"}
+    assert ai_tutor.explain("¿Y cómo se aprende?", [{"question": "Una red neuronal", "answer": "Tiene capas."}])
+    with_history = json.loads(sent[-1][0].data)["messages"]
+    assert with_history[-3:] == [
+        {"role": "user", "content": "Una red neuronal"},
+        {"role": "assistant", "content": "Tiene capas."},
+        {"role": "user", "content": "¿Y cómo se aprende?"},
+    ]
     assert "student_id" not in request.data.decode()
     assert request.get_header("Authorization") == "Bearer secret"
     assert timeout == 28
