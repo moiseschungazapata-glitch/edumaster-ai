@@ -161,13 +161,37 @@ function NeuralPage() {
 }
 
 function SkillsPage({ onNavigate }: { onNavigate: (id: string) => void }) {
-  return <div className="secondary-page">
-    <section className="panel academic-panel">
-      <span className="panel-eyebrow">EVIDENCIAS ACADÉMICAS</span>
-      <h2>Sin evaluaciones de competencias registradas</h2>
-      <p>Las actividades actuales registran calificaciones por curso, pero todavía no están vinculadas a competencias. Cuando se definan esas relaciones y sus criterios de evaluación, aquí se podrá mostrar el dominio calculado con resultados reales.</p>
-      <button className="outline-button" onClick={() => onNavigate('assessments')}>Ver evaluaciones</button>
-    </section>
+  type Evidence = { totals: { assessment_passes: number; lesson_completions: number }; indicators: { attempts: number }; courses: { id: string; title: string }[]; rows: { course_id: string; assessment_passes: number; lesson_completions: number }[] };
+  const [evidence, setEvidence] = useState<Evidence | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      const session = (await supabase?.auth.getSession())?.data.session;
+      if (!session) throw new Error('Inicia sesión nuevamente para consultar tus evidencias.');
+      const response = await fetch(`${apiBaseUrl}/api/v1/analytics/report?days=90`, { headers: { Authorization: `Bearer ${session.access_token}` }, signal: controller.signal });
+      if (!response.ok) throw new Error('No se pudieron consultar las evidencias académicas.');
+      const data = await response.json() as Evidence;
+      if (!controller.signal.aborted) setEvidence(data);
+    })().catch(cause => { if (!controller.signal.aborted) setError((cause as Error).message); });
+    return () => controller.abort();
+  }, []);
+  const courses = new Map<string, { title: string; approved: number; lessons: number }>();
+  for (const course of evidence?.courses ?? []) courses.set(course.id, { title: course.title, approved: 0, lessons: 0 });
+  for (const row of evidence?.rows ?? []) {
+    const course = courses.get(row.course_id);
+    if (course) { course.approved += row.assessment_passes; course.lessons += row.lesson_completions; }
+  }
+  const withActivity = [...courses.entries()].filter(([, course]) => course.approved || course.lessons);
+  return <div className="skills-page">
+    <section className="skills-hero"><span className="panel-eyebrow">EVIDENCIA ANTES QUE ESTIMACIÓN</span><h2>Tu aprendizaje ya deja señales.</h2><p>Consulta resultados registrados en cursos. El dominio por competencia necesita vincular cada evaluación a una habilidad y definir criterios de nivel.</p><span className="skills-hero-mark" aria-hidden="true">◈</span></section>
+    {error && <div className="academic-message academic-error" role="alert">{error}</div>}
+    {!evidence && !error && <div className="panel skills-loading" role="status">Consultando resultados registrados…</div>}
+    {evidence && <>
+      <div className="skills-evidence" aria-label="Resultados académicos de los últimos 90 días"><div><span>EVALUACIONES APROBADAS</span><strong>{evidence.totals.assessment_passes}</strong><small>Eventos en 90 días</small></div><div><span>LECCIONES COMPLETADAS</span><strong>{evidence.totals.lesson_completions}</strong><small>Eventos en 90 días</small></div><div><span>INTENTOS ENVIADOS</span><strong>{evidence.indicators.attempts}</strong><small>En 90 días</small></div></div>
+      <section className="skills-workspace panel"><div className="skills-workspace-head"><div><span className="panel-eyebrow">RESULTADOS COMPROBADOS</span><h3>Actividad por curso</h3></div><span>Últimos 90 días · datos reales</span></div>{withActivity.length ? <div className="skills-course-list">{withActivity.map(([id, course]) => <div key={id}><span className="skills-course-icon">◈</span><div><strong>{course.title}</strong><small>{course.lessons} {course.lessons === 1 ? 'lección completada' : 'lecciones completadas'}</small></div><span className="skills-course-passes">{course.approved} {course.approved === 1 ? 'aprobada' : 'aprobadas'}</span></div>)}</div> : <p>No se registraron lecciones completadas ni evaluaciones aprobadas durante este período.</p>}</section>
+    </>}
+    <section className="skills-next panel"><div><span className="panel-eyebrow">DOMINIO POR COMPETENCIA</span><h3>¿Por qué no aparece un nivel todavía?</h3><p>Las evaluaciones tienen calificaciones por curso, pero aún no indican qué competencia miden ni el criterio para determinar un nivel. Mostrar porcentajes ahora confundiría una nota con el dominio de una habilidad.</p></div><div className="skills-next-steps"><span><b>01</b> Definir competencias por curso</span><span><b>02</b> Asociar evaluaciones y criterios</span><span><b>03</b> Calcular niveles desde resultados</span></div><button className="outline-button" onClick={() => onNavigate('assessments')}>Ver evaluaciones →</button></section>
   </div>;
 }
 
