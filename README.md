@@ -1,6 +1,8 @@
 # EduMaster.ai
 
-Monorepo de la plataforma educativa. La fase 1 incluye la base visual React, autenticación Supabase, API FastAPI, perfiles y roles en PostgreSQL, migración versionada, health checks y CI. El núcleo académico, el dashboard y la analítica consultan datos guardados; el tutor de IA, las recomendaciones y las habilidades siguen como **DEMO** hasta sus fases posteriores.
+Monorepo de la plataforma educativa. React y FastAPI usan Supabase Auth y PostgreSQL. Cursos, rutas, certificados, dashboard, analítica y recomendaciones basadas en reglas consultan datos guardados. El tutor puede responder preguntas generales con Cloudflare Workers AI si está configurado; las preguntas sobre progreso usan la API académica. El dominio por competencias aún no tiene una definición ni registros suficientes, por lo que su pantalla no muestra porcentajes inventados. El modelo institucional solo se evalúa offline: la predicción para estudiantes sigue deshabilitada.
+
+**Estado del proyecto (diciembre de 2026):** la compilación web y las pruebas automatizadas de la API pasan localmente; esto no sustituye una verificación de la API y la base en producción. Para aceptar una publicación, comprueba `/health/ready`, la migración `0009_shared_rate_limit`, el inicio de sesión y un recorrido con roles reales. Los experimentos de IA necesitan datos propios suficientes, aprobación del responsable y validación docente/técnica antes de usarse con estudiantes. Las secciones Comunidad y Administración de la antigua maqueta no se muestran en el menú.
 
 ## Requisitos
 
@@ -99,7 +101,7 @@ Después de configurar la fase 1 y aplicar la fase 2, ejecuta `alembic upgrade h
 
 `GET /api/v1/dashboard/stream?after=ID` ofrece eventos SSE con token Bearer mediante `fetch` (EventSource estándar no envía el encabezado Authorization). El navegador reconecta con el último ID recibido y además consulta el resumen cada minuto si no hay conexión persistente. En producción, el proxy de la API debe permitir respuestas SSE sin buffering y mantener la conexión abierta. Para verificarlo, entra como docente y estudiante, crea un curso, inscríbete y completa una lección: el resumen y la campana se actualizan en ambas sesiones sin recargar. Revisa los filtros de periodo y curso, y comprueba que un usuario de otra institución no vea sus datos. Ejecuta `python -m pytest -q` en `apps/api` y `npm.cmd run build` en `apps/web`.
 
-Dashboard y actividad muestran datos académicos guardados. La analítica de dataset se implementa en la fase 4. Los módulos de mapa de habilidades, IA, recomendaciones y certificados siguen marcados como DEMO hasta fases posteriores.
+Dashboard y actividad muestran datos académicos guardados. Las secciones implementadas después de esta fase se describen más abajo; los porcentajes ilustrativos del antiguo panel fueron retirados de la aplicación.
 
 ## Fase 4: dataset y analítica
 

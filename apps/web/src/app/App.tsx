@@ -9,7 +9,7 @@ import GuidancePage from './GuidancePage';
 import { LiveActivity, LiveDashboard, useDashboard } from './DashboardLive';
 import { NotificationActivity, NotificationCenter, useNotifications } from './Notifications';
 import type { Profile } from './auth';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 type IconName = 'grid' | 'route' | 'book' | 'chart' | 'spark' | 'check' | 'award' | 'users' | 'layers' | 'network' | 'bell' | 'settings' | 'search' | 'chevron' | 'arrow' | 'menu' | 'pause' | 'play' | 'reset' | 'calendar' | 'filter' | 'clock' | 'more' | 'download' | 'target' | 'activity' | 'shield' | 'bolt' | 'close' | 'external' | 'message' | 'sun' | 'moon' | 'logout' | 'mail' | 'lock' | 'eye' | 'eyeOff';
 const iconPaths: Record<IconName, ReactNode> = {
@@ -60,14 +60,12 @@ const navigation: NavItem[] = [
   { id: 'courses', label: 'Cursos y contenidos', icon: 'book', group: 'academico' },
   { id: 'assessments', label: 'Evaluaciones', icon: 'check', group: 'academico' },
   { id: 'certificates', label: 'Certificados', icon: 'award', group: 'academico' },
-  { id: 'community', label: 'Comunidad', icon: 'users', group: 'academico' },
   { id: 'analytics', label: 'Analítica educativa', icon: 'chart', group: 'inteligencia' },
   { id: 'skills', label: 'Dominio de habilidades', icon: 'layers', group: 'inteligencia' },
   { id: 'tutor', label: 'IA Tutor', icon: 'spark', group: 'inteligencia' },
   { id: 'neural', label: 'Red neuronal', icon: 'network', group: 'inteligencia' },
   { id: 'recommendations', label: 'Recomendaciones', icon: 'bolt', group: 'inteligencia' },
   { id: 'activity', label: 'Actividad y avisos', icon: 'bell', group: 'sistema' },
-  { id: 'admin', label: 'Administración', icon: 'settings', group: 'sistema' },
 ];
 const PAGE: Record<string, { title: string; eyebrow: string; desc: string }> = {
   dashboard: { title: 'Visión general', eyebrow: 'PANEL DE CONTROL', desc: 'Una mirada clara al aprendizaje y al progreso de tu institución.' },
@@ -75,34 +73,13 @@ const PAGE: Record<string, { title: string; eyebrow: string; desc: string }> = {
   courses: { title: 'Cursos y contenidos', eyebrow: 'EXPERIENCIA ACADÉMICA', desc: 'Explora los cursos y organiza el conocimiento de tu institución.' },
   assessments: { title: 'Evaluaciones', eyebrow: 'EXPERIENCIA ACADÉMICA', desc: 'Actividades, intentos, criterios y resultados en un solo lugar.' },
   certificates: { title: 'Certificados', eyebrow: 'EXPERIENCIA ACADÉMICA', desc: 'Reconoce logros y verifica cada credencial.' },
-  community: { title: 'Comunidad', eyebrow: 'EXPERIENCIA ACADÉMICA', desc: 'Conversaciones que conectan a docentes y estudiantes.' },
   analytics: { title: 'Analítica educativa', eyebrow: 'INTELIGENCIA', desc: 'Señales y tendencias para comprender cómo se aprende.' },
   skills: { title: 'Dominio de habilidades', eyebrow: 'INTELIGENCIA', desc: 'Evidencias de aprendizaje por competencia y nivel.' },
   tutor: { title: 'IA Tutor', eyebrow: 'INTELIGENCIA', desc: 'Conversa sobre cualquier tema y consulta tu avance académico.' },
   neural: { title: 'Arquitectura neuronal', eyebrow: 'INTELIGENCIA', desc: 'Explora visualmente las capas y el flujo de un modelo.' },
   recommendations: { title: 'Recomendaciones', eyebrow: 'INTELIGENCIA', desc: 'Próximos pasos sugeridos para cada ruta de aprendizaje.' },
   activity: { title: 'Actividad y avisos', eyebrow: 'SISTEMA', desc: 'Eventos recientes y notificaciones de la plataforma.' },
-  admin: { title: 'Administración', eyebrow: 'SISTEMA', desc: 'Usuarios, permisos, instituciones y configuración.' },
 };
-
-const courses = [
-  { id: '01', name: 'Fundamentos de inteligencia artificial', category: 'INTELIGENCIA ARTIFICIAL', people: 284, progress: 78, color: 'violet', symbol: '✦', initials: 'IA', duration: '12 horas' },
-  { id: '02', name: 'Análisis de datos con Python', category: 'CIENCIA DE DATOS', people: 196, progress: 62, color: 'cyan', symbol: '⌘', initials: 'PY', duration: '18 horas' },
-  { id: '03', name: 'Diseño de experiencias digitales', category: 'DISEÑO DIGITAL', people: 142, progress: 85, color: 'teal', symbol: '◈', initials: 'UX', duration: '10 horas' },
-  { id: '04', name: 'Redes neuronales aplicadas', category: 'DEEP LEARNING', people: 98, progress: 46, color: 'orange', symbol: '◎', initials: 'RN', duration: '16 horas' },
-];
-const activities = [
-  { icon: 'check' as IconName, tone: 'teal', title: 'Evaluación completada', detail: 'Fundamentos de inteligencia artificial', time: 'Hace 12 min' },
-  { icon: 'book' as IconName, tone: 'cyan', title: 'Nueva lección publicada', detail: 'Análisis de datos con Python', time: 'Hace 48 min' },
-  { icon: 'award' as IconName, tone: 'violet', title: 'Certificado emitido', detail: 'Diseño de experiencias digitales', time: 'Hace 2 h' },
-  { icon: 'users' as IconName, tone: 'orange', title: 'Nueva matrícula registrada', detail: 'Redes neuronales aplicadas', time: 'Hace 4 h' },
-];
-
-function Demo({ compact = false }: { compact?: boolean }) { return <span className={`demo-tag ${compact ? 'demo-tag--small' : ''}`} title="Los datos de esta vista son ilustrativos">● DATOS DEMO</span>; }
-function Panel({ title, eyebrow, action, children, className = '' }: { title: string; eyebrow?: string; action?: ReactNode; children: ReactNode; className?: string }) {
-  return <section className={`panel ${className}`}><div className="panel-head"><div>{eyebrow && <span className="panel-eyebrow">{eyebrow}</span>}<h2>{title}</h2></div>{action}</div>{children}</section>;
-}
-function TinyArrow() { return <span className="tiny-arrow"><Icon name="arrow" size={15}/></span>; }
 
 function NeuralNetwork({ running, compact = false, modelFlow = false }: { running: boolean; compact?: boolean; modelFlow?: boolean }) {
   const columns = [3, 5, 5, 3];
@@ -119,65 +96,6 @@ function NeuralNetwork({ running, compact = false, modelFlow = false }: { runnin
     <div className="scene-corner scene-corner--tl"/><div className="scene-corner scene-corner--br"/>
   </div>;
 }
-
-function TrendChart({ period }: { period: string }) {
-  const points = period === '7 días' ? [23, 27, 26, 34, 31, 43, 48] : period === '90 días' ? [20, 23, 22, 28, 25, 31, 33, 30, 38, 37, 43, 49] : [18, 22, 20, 28, 26, 31, 29, 36, 33, 38, 43, 47];
-  const secondary = points.map((value, i) => value * .56 + 7 + Math.sin(i) * 2);
-  const plot = (series: number[]) => series.map((y, i) => `${34 + i * (544 / (series.length - 1))},${158 - y * 2.25}`).join(' ');
-  return <div className="chart-wrap"><div className="chart-y"><span>100%</span><span>75%</span><span>50%</span><span>25%</span><span>0%</span></div><svg className="trend-chart" viewBox="0 0 612 190" preserveAspectRatio="none" role="img" aria-label="Tendencia ilustrativa de participación y finalización">
-    <defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#138bf3" stopOpacity=".28"/><stop offset="1" stopColor="#138bf3" stopOpacity="0"/></linearGradient></defs>
-    {[29, 61, 93, 125, 157].map(y => <line key={y} className="chart-grid" x1="33" x2="605" y1={y} y2={y}/>)}
-    <polygon fill="url(#area)" points={`34,170 ${plot(points)} 578,170`}/><polyline className="chart-line chart-line--blue" points={plot(points)}/><polyline className="chart-line chart-line--violet" points={plot(secondary)}/>
-    <circle cx="578" cy={158 - points.at(-1)! * 2.25} r="5.5" fill="#47c9ff" stroke="#0b2543" strokeWidth="4"/>
-  </svg><div className="chart-x"><span>Inicio</span><span>Semana 1</span><span>Semana 2</span><span>Semana 3</span><span>Hoy</span></div></div>;
-}
-
-function CompletionDonut() { return <div className="completion-layout"><div className="donut"><div className="donut-center"><strong>72%</strong><span>completado</span></div></div><div className="donut-legend"><div><i className="dot teal"/><span>Completados</span><strong>72%</strong></div><div><i className="dot blue"/><span>En progreso</span><strong>19%</strong></div><div><i className="dot muted"/><span>Sin iniciar</span><strong>9%</strong></div></div></div>; }
-function LearningMap() {
-  const spots = [{x:95,y:66,r:16},{x:120,y:88,r:8},{x:156,y:151,r:12},{x:250,y:72,r:13},{x:282,y:111,r:15},{x:347,y:90,r:19},{x:396,y:142,r:11},{x:449,y:78,r:9}];
-  return <div className="learning-map"><svg viewBox="0 0 500 195" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mapa ilustrativo de actividad académica por regiones, datos de demostración"><defs><pattern id="mapDots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r=".85" fill="#2876b3"/></pattern><radialGradient id="spotGlow"><stop stopColor="#6cf7ff" stopOpacity=".9"/><stop offset=".3" stopColor="#139cfa" stopOpacity=".4"/><stop offset="1" stopColor="#1267c4" stopOpacity="0"/></radialGradient></defs><path className="map-continent" d="M33 46 65 27l35 3 20 11 15-10 29 10 3 17-13 8-16-5-17 14-12 2-8 27-19-8-16 6-12-18-16 1-12-22ZM112 112l30-7 23 11 11 22-16 24-10 27-18-8-8-19-17-15ZM220 39l28-12 27 5 17-15 41 5 38 12 35-5 28 22 35-1 13 28-21 11-16-9-13 19-37-11-20 13-27-4-11 24-27-3-17-19-14 4-27-15-14 7-17-18-24-4ZM239 106l36 5 25 20-8 24-18 29-24-7-12-23-11-22ZM400 148l33-10 35 13-5 21-29 11-29-14Z" fill="url(#mapDots)" stroke="#245e93" strokeWidth=".8"/>{spots.map((s,i)=><g key={i}><circle cx={s.x} cy={s.y} r={s.r*2.2} fill="url(#spotGlow)" className="map-aura" style={{animationDelay:`${i*.35}s`}}/><circle cx={s.x} cy={s.y} r="2.7" fill="#75f8ff" className="map-point" style={{animationDelay:`${i*.3}s`}}/></g>)}</svg><div className="map-stat map-stat--left"><strong>América</strong><span>8,450 · DEMO</span></div><div className="map-stat map-stat--right"><strong>Europa</strong><span>6,120 · DEMO</span></div><div className="map-stat map-stat--bottom"><strong>Asia</strong><span>7,390 · DEMO</span></div></div>;
-}
-function MasteryHeatmap() {
-  const rows=['Inteligencia artificial','Análisis de datos','Ciencia de datos','Desarrollo web','Nube y DevOps'];
-  const values=[[18,27,45,71,84],[25,38,58,73,88],[17,31,54,74,93],[22,41,65,79,85],[12,28,46,69,82]];
-  return <div className="heatmap-layout"><div className="heatmap-labels">{rows.map((r,i)=><span key={r}><i style={{background:['#4ea4fa','#56cbed','#8c81f1','#b473e9','#d585dd'][i]}}/>{r}</span>)}</div><div className="heatmap-main"><div className="heatmap-cells">{values.flatMap((row,i)=>row.map((v,j)=><span key={`${i}-${j}`} title={`${rows[i]} · ${['Aprender','Practicar','Aplicar','Avanzado','Experto'][j]}: ${v}% DEMO`} style={{'--intensity':v/100,'--delay':`${(i*5+j)*.04}s`} as CSSProperties}/>))}</div><div className="heatmap-axis">{['Aprender','Practicar','Aplicar','Avanzado','Experto'].map(x=><span key={x}>{x}</span>)}</div></div><div className="heatmap-scale"><small>100%</small><span/><small>0%</small></div></div>;
-}
-function Kpi({ icon, value, label, delta, color, subtitle }: { icon: IconName; value: string; label: string; delta: string; color: string; subtitle: string }) {
-  return <div className="kpi-card"><div className="kpi-top"><span className={`kpi-icon tone-${color}`}><Icon name={icon} size={21}/></span><span className="kpi-spark"><i/><i/><i/><i/><i/><i/><i/></span></div><div className="kpi-value">{value}</div><div className="kpi-label">{label}</div><div className="kpi-bottom"><span className="positive">↗ {delta}</span><span>{subtitle}</span></div></div>;
-}
-
-function FuturisticDashboard({onNavigate,running,onToggle,period,onPeriod}:{onNavigate:(id:string)=>void;running:boolean;onToggle:()=>void;period:string;onPeriod:(p:string)=>void}){
-  return <div className="command-dashboard">
-    <div className="command-grid-top">
-      <Panel title="Arquitectura de aprendizaje inteligente" eyebrow="RED NEURONAL · DEMOSTRACIÓN" className="command-network" action={<span className="signal-badge"><i/> Vista DEMO</span>}>
-        <div className="network-overline"><span>NIVEL DE ENTRADA</span><span>CAPAS OCULTAS</span><span>SALIDA</span></div>
-        <NeuralNetwork compact running={running}/>
-        <div className="network-actions"><span><Icon name="activity" size={14}/> Flujo ilustrativo de señales</span><button onClick={onToggle} className="small-control"><Icon name={running?'pause':'play'} size={13}/>{running?'Pausar':'Animar'}</button></div>
-        <div className="command-kpis"><Kpi icon="users" value="2,847" label="Estudiantes" delta="12.8%" color="cyan" subtitle="DEMO"/><Kpi icon="book" value="48" label="Cursos" delta="6.2%" color="blue" subtitle="DEMO"/><Kpi icon="clock" value="18.4k" label="Horas de aprendizaje" delta="18.6%" color="violet" subtitle="DEMO"/><Kpi icon="award" value="1,203" label="Certificaciones" delta="9.4%" color="teal" subtitle="DEMO"/></div>
-      </Panel>
-      <Panel title="Progreso académico" eyebrow="ANÁLISIS DE APRENDIZAJE" className="command-trend" action={<button className="panel-icon-link" aria-label="Abrir analítica" onClick={()=>onNavigate('analytics')}><Icon name="arrow" size={15}/></button>}>
-        <div className="chart-summary"><div><strong>76.4%</strong><span>Participación ilustrativa</span></div><span className="chart-change">↗ +12.5% vs. periodo anterior</span></div>
-        <div className="command-chart-legend"><span><i className="dot blue"/> Participación</span><span><i className="dot violet"/> Finalización</span><div className="segmented">{['7 días','30 días','90 días'].map(p=><button key={p} className={period===p?'active':''} onClick={()=>onPeriod(p)}>{p}</button>)}</div></div>
-        <TrendChart period={period}/><p className="chart-disclaimer">Datos DEMO · sin fuente institucional conectada</p>
-      </Panel>
-    </div>
-    <div className="command-grid-middle">
-      <Panel title="Mapa de progreso de aprendizaje" eyebrow="DISTRIBUCIÓN AGREGADA · DEMO" className="command-map" action={<button className="panel-icon-link" aria-label="Abrir analítica" onClick={()=>onNavigate('analytics')}><Icon name="arrow" size={15}/></button>}><LearningMap/></Panel>
-      <Panel title="Finalización de cursos" eyebrow="ESTADO DE MATRÍCULAS · DEMO" className="command-donut"><CompletionDonut/><div className="microbars" aria-hidden="true">{[17,24,18,36,29,22,41,27,38,24,48,29,35,46,32,49,31,42,58,37,48,32,50,60,44,51,39,61,48,59].map((h,i)=><span key={i} style={{height:`${h}%`}}/>)}</div></Panel>
-    </div>
-    <div className="command-grid-bottom">
-      <Panel title="Dominio de habilidades" eyebrow="MAPA DE CALOR · DEMO" className="command-heatmap" action={<button className="panel-icon-link" aria-label="Abrir dominio de habilidades" onClick={()=>onNavigate('skills')}><Icon name="arrow" size={15}/></button>}><MasteryHeatmap/></Panel>
-      <Panel title="Recomendaciones de IA" eyebrow="PRÓXIMOS PASOS · DEMO" className="command-recommendations" action={<button className="panel-icon-link" aria-label="Abrir recomendaciones" onClick={()=>onNavigate('recommendations')}><Icon name="arrow" size={15}/></button>}><div className="command-reco-list">{[{t:'Repasa inteligencia artificial',s:'Recurso sugerido',icon:'spark' as IconName,tone:'violet'},{t:'Completa Machine Learning básico',s:'Actividad sugerida',icon:'play' as IconName,tone:'blue'},{t:'Sigue la ruta de ciencia de datos',s:'Ruta sugerida',icon:'route' as IconName,tone:'teal'},{t:'Explora nuevos cursos',s:'Catálogo disponible',icon:'book' as IconName,tone:'orange'}].map(x=><button key={x.t} onClick={()=>onNavigate('recommendations')}><span className={`tone-${x.tone}`}><Icon name={x.icon} size={14}/></span><div><strong>{x.t}</strong><small>{x.s}</small></div><Icon name="arrow" size={13}/></button>)}</div></Panel>
-      <Panel title="Actividad reciente" eyebrow="ÚLTIMOS EVENTOS · DEMO" className="command-activity" action={<button className="text-link" onClick={()=>onNavigate('activity')}>Ver todas <Icon name="arrow" size={13}/></button>}><div className="command-activity-list">{activities.map(a=><div key={a.title}><span className={`tone-${a.tone}`}><Icon name={a.icon} size={13}/></span><div><strong>{a.title}</strong><small>{a.detail}</small></div><time>{a.time}</time></div>)}</div></Panel>
-    </div>
-    <div className="dashboard-bottom-note"><span><i/> APRENDE · PRACTICA · DESTACA</span><span>Interfaz de demostración · Los indicadores y la red neuronal aún no están conectados al backend</span></div>
-  </div>;
-}
-
-const skillData = [{ name:'Pensamiento crítico',score:88,color:'teal'},{name:'Análisis de datos',score:76,color:'cyan'},{name:'Resolución de problemas',score:82,color:'violet'},{name:'Comunicación',score:64,color:'blue'}];
-function SkillRows({compact=false}:{compact?:boolean}) { return <div className={`skill-rows ${compact?'skill-rows--compact':''}`}>{skillData.map(s=><div className="skill-row" key={s.name}><div><span>{s.name}</span><strong>{s.score}%</strong></div><div className="skill-track"><span className={`fill-${s.color}`} style={{width:`${s.score}%`}}/></div></div>)}<p className="muted-note">Valores ilustrativos. El nivel validado por docentes se mostrará por separado.</p></div>; }
-function CourseCards({ search }: { search: string }) { const filtered = courses.filter(c => `${c.name} ${c.category}`.toLowerCase().includes(search.toLowerCase()));return filtered.length ? <div className="cards-grid">{filtered.map(c=><article className="course-card" key={c.id}><div className={`course-card-art art-${c.color}`}><span className="art-decoration">{c.symbol}</span><span className="art-chip">{c.initials}</span></div><div className="course-card-body"><span className="mini-overline">{c.category}</span><h3>{c.name}</h3><div className="course-meta"><span><Icon name="users" size={15}/>{c.people} estudiantes</span><span><Icon name="clock" size={15}/>{c.duration}</span></div><div className="course-card-bottom"><span>Progreso <strong>{c.progress}%</strong></span><div className="progress-track"><span style={{width:`${c.progress}%`}}/></div></div></div></article>)}</div> : <div className="empty-state"><Icon name="search" size={28}/><h3>No encontramos cursos</h3><p>Prueba con otro término de búsqueda.</p></div>; }
-function OverviewTiles({ items }: { items: {icon:IconName; value:string; label:string; tone:string}[] }) {return <div className="mini-kpi-grid">{items.map(x=><div className="mini-kpi" key={x.label}><span className={`mini-kpi-icon tone-${x.tone}`}><Icon name={x.icon} size={20}/></span><strong>{x.value}</strong><small>{x.label}</small></div>)}</div>;}
 
 type NeuralStatus = {
   status: string;
@@ -242,26 +160,14 @@ function NeuralPage() {
   </div>;
 }
 
-function SecondaryPage({ section, onNavigate }: { section: string; onNavigate: (id:string)=>void }) {
-  const [search, setSearch] = useState('');
-  const [notice, setNotice] = useState('');
-  const demoAction = (message:string) => { setNotice(message); window.setTimeout(()=>setNotice(''),4200); };
-  useEffect(()=>{setSearch('');setNotice('');},[section]);
-  const onDemo = (label:string) => demoAction(`${label}: vista de demostración. Se conectará a la API en una próxima fase.`);
+function SkillsPage({ onNavigate }: { onNavigate: (id: string) => void }) {
   return <div className="secondary-page">
-    <div className="page-intro-card"><div><span className="intro-serial">EDUMASTER.AI / {section.toUpperCase().replaceAll('-', ' ')}</span><h2>{PAGE[section].title}</h2><p>{PAGE[section].desc}</p></div><div className="intro-watermark"><Icon name={navigation.find(n=>n.id===section)?.icon??'grid'} size={90}/></div></div>
-    {notice && <div className="toast" role="status"><Icon name="spark" size={17}/>{notice}<button aria-label="Cerrar aviso" onClick={()=>setNotice('')}><Icon name="close" size={16}/></button></div>}
-    {section==='courses' && <><div className="toolbar"><div className="toolbar-search"><Icon name="search" size={18}/><input aria-label="Buscar cursos" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar cursos o categorías..."/></div><button className="outline-button" onClick={()=>onDemo('Filtros')}><Icon name="filter" size={16}/> Filtros</button><button className="primary-button" onClick={()=>onDemo('Crear curso')}>+ Nuevo curso</button></div><CourseCards search={search}/></>}
-    {section==='paths' && <><OverviewTiles items={[{icon:'route',value:'12',label:'Rutas diseñadas',tone:'cyan'},{icon:'users',value:'1,486',label:'Estudiantes inscritos',tone:'violet'},{icon:'target',value:'68%',label:'Avance promedio',tone:'teal'}]}/><div className="cards-grid">{[{title:'Ruta de Ciencia de Datos',sub:'4 cursos · Nivel intermedio',pct:68,color:'cyan'},{title:'Experiencia Digital',sub:'3 cursos · Nivel inicial',pct:82,color:'violet'},{title:'Fundamentos de IA',sub:'5 cursos · Nivel avanzado',pct:46,color:'teal'}].map((p,i)=><article className="path-card" key={p.title}><div className={`path-icon tone-${p.color}`}><Icon name="route" size={22}/></div><span className="path-index">RUTA / 0{i+1}</span><h3>{p.title}</h3><p>{p.sub}</p><div className="path-progress"><span>Progreso de la ruta</span><strong>{p.pct}%</strong></div><div className="progress-track"><span style={{width:`${p.pct}%`}}/></div><button className="text-link" onClick={()=>onDemo('Detalle de ruta')}>Explorar ruta <Icon name="arrow" size={15}/></button></article>)}</div></>}
-    {section==='analytics' && <><OverviewTiles items={[{icon:'activity',value:'76.4%',label:'Participación',tone:'cyan'},{icon:'target',value:'72%',label:'Finalización',tone:'teal'},{icon:'chart',value:'18.4k',label:'Horas acumuladas',tone:'violet'}]}/><div className="dashboard-main-grid"><Panel title="Progreso de aprendizaje" eyebrow="TENDENCIAS · DEMO" action={<Demo compact/>}><div className="legend-row"><span><i className="dot blue"/> Participación</span><span><i className="dot violet"/> Finalización</span></div><TrendChart period="30 días"/></Panel><Panel title="Estado de finalización" eyebrow="MATRÍCULAS · DEMO"><CompletionDonut/></Panel></div><Panel title="Lectura responsable de datos" eyebrow="TRANSPARENCIA"><div className="info-callout"><Icon name="shield" size={22}/><p>Los valores de esta pantalla son ilustrativos. La versión conectada mostrará institución, periodo, origen y fecha de actualización de cada indicador.</p></div></Panel></>}
-    {section==='skills' && <section className="panel academic-panel"><span className="panel-eyebrow">EVIDENCIAS ACADÉMICAS</span><h2>Sin evaluaciones de competencias registradas</h2><p>Las actividades actuales registran calificaciones por curso, pero todavía no están vinculadas a competencias. Cuando se definan esas relaciones y sus criterios de evaluación, aquí se podrá mostrar el dominio calculado con resultados reales.</p><button className="outline-button" onClick={()=>onNavigate('assessments')}>Ver evaluaciones</button></section>}
-    {section==='tutor' && <div className="tutor-layout"><div className="panel tutor-chat"><div className="panel-head"><div><span className="panel-eyebrow">ACOMPAÑAMIENTO PERSONALIZADO</span><h2>Conversación de muestra</h2></div><Demo compact/></div><div className="chat-thread"><div className="chat-bubble bot"><div className="bubble-avatar"><Icon name="spark" size={18}/></div><div><small>EDUMASTER IA</small><p>¡Hola! Soy tu guía de aprendizaje. Puedo ayudarte a explorar rutas y detectar temas que conviene reforzar.</p></div></div><div className="chat-bubble human"><p>¿Qué puedo estudiar después de Fundamentos de IA?</p></div><div className="chat-bubble bot"><div className="bubble-avatar"><Icon name="spark" size={18}/></div><div><small>SUGERENCIA DE EJEMPLO</small><p>Podrías continuar con <strong>Redes neuronales aplicadas</strong>. Refuerza conceptos de modelos y evaluación; un docente podrá revisar la recomendación.</p></div></div></div><div className="chat-input"><input placeholder="La conversación se habilitará al conectar la API" disabled aria-label="Entrada del tutor no disponible"/><button onClick={()=>onDemo('Enviar mensaje')} disabled><Icon name="arrow" size={17}/></button></div></div><Panel title="Tu próximo paso" eyebrow="PROPUESTA · DEMO"><div className="suggestion-large"><span><Icon name="spark" size={28}/></span><h3>Aprende a tu ritmo</h3><p>Las recomendaciones reales incluirán su motivo, evidencia y versión del modelo utilizado.</p><button className="text-link" onClick={()=>onNavigate('recommendations')}>Ver recomendaciones <Icon name="arrow" size={15}/></button></div></Panel></div>}
-    {section==='recommendations' && <><OverviewTiles items={[{icon:'spark',value:'08',label:'Sugerencias nuevas',tone:'violet'},{icon:'check',value:'14',label:'Aceptadas',tone:'teal'},{icon:'target',value:'76%',label:'Utilidad de ejemplo',tone:'cyan'}]}/><div className="recommendation-list">{[{title:'Profundiza en análisis de datos',why:'Relacionada con la ruta Ciencia de Datos',tone:'cyan',tag:'RECURSO'},{title:'Practica fundamentos de redes neuronales',why:'Refuerzo sugerido después del módulo de IA',tone:'violet',tag:'ACTIVIDAD'},{title:'Explora visualización de información',why:'Complementa tu progreso en diseño digital',tone:'teal',tag:'RUTA'}].map(r=><div className="recommendation-card" key={r.title}><span className={`reco-icon tone-${r.tone}`}><Icon name="spark" size={22}/></span><div><small>{r.tag} · DEMO</small><h3>{r.title}</h3><p>{r.why}</p></div><div className="reco-actions"><button className="outline-button" onClick={()=>onDemo('Descartar recomendación')}>Descartar</button><button className="primary-button" onClick={()=>onDemo('Aceptar recomendación')}>Explorar <Icon name="arrow" size={15}/></button></div></div>)}</div></>}
-    {section==='assessments' && <><OverviewTiles items={[{icon:'check',value:'24',label:'Evaluaciones',tone:'teal'},{icon:'clock',value:'08',label:'En progreso',tone:'cyan'},{icon:'target',value:'81%',label:'Resultado promedio',tone:'violet'}]}/><Panel title="Evaluaciones recientes" eyebrow="EJEMPLOS DE INTERFAZ" action={<button className="primary-button" onClick={()=>onDemo('Crear evaluación')}>+ Nueva evaluación</button>}><div className="table-wrap"><table><thead><tr><th>Evaluación</th><th>Curso</th><th>Tipo</th><th>Estado</th><th>Intentos</th></tr></thead><tbody>{[['Introducción a modelos','Fundamentos de IA','Cuestionario','Publicada','184'],['Exploración de datos','Análisis con Python','Práctica','En revisión','92'],['Principios visuales','Diseño digital','Actividad','Borrador','—'],['Capas y activaciones','Redes neuronales','Cuestionario','Publicada','74']].map(r=><tr key={r[0]}>{r.map((cell,i)=><td key={i}>{i===3?<span className={`status-pill ${cell==='Publicada'?'good':cell==='Borrador'?'quiet':'pending'}`}>{cell}</span>:cell}</td>)}</tr>)}</tbody></table></div></Panel></>}
-    {section==='certificates' && <><OverviewTiles items={[{icon:'award',value:'1,203',label:'Certificados emitidos',tone:'violet'},{icon:'check',value:'946',label:'Verificaciones',tone:'teal'},{icon:'clock',value:'18',label:'Pendientes',tone:'cyan'}]}/><Panel title="Credencial de muestra" eyebrow="CERTIFICACIÓN DIGITAL"><div className="certificate-preview"><div className="cert-decoration">✦</div><span>EDUMASTER.AI · CERTIFICACIÓN</span><h3>Certificado de logro</h3><p>Esta vista representa una credencial ilustrativa de finalización de curso.</p><strong>FOLIO DEMO-2026-001</strong><div className="cert-seal"><Icon name="award" size={30}/></div></div><p className="muted-note">La emisión real verificará requisitos académicos, folio único y código público.</p></Panel></>}
-    {section==='community' && <><div className="community-grid"><Panel title="Conversaciones del curso" eyebrow="COMUNIDAD · DEMO" action={<button className="primary-button" onClick={()=>onDemo('Publicar conversación')}>+ Nueva publicación</button>}><div className="forum-list">{[{initial:'M',name:'María R.',title:'¿Cómo interpretar una matriz de confusión?',meta:'Fundamentos de IA · 6 respuestas',tone:'violet'},{initial:'J',name:'Jorge M.',title:'Recursos para practicar con Python',meta:'Análisis de datos · 12 respuestas',tone:'cyan'},{initial:'A',name:'Andrea L.',title:'Compartamos ejemplos de diseño accesible',meta:'Diseño digital · 4 respuestas',tone:'teal'}].map(f=><div className="forum-row" key={f.title}><span className={`avatar tone-${f.tone}`}>{f.initial}</span><div><small>{f.name}</small><h3>{f.title}</h3><p>{f.meta}</p></div><TinyArrow/></div>)}</div></Panel><Panel title="Normas de la comunidad" eyebrow="ESPACIO SEGURO"><div className="info-stack"><p><Icon name="shield"/> Respeta a los participantes y sus ideas.</p><p><Icon name="message"/> Publica preguntas dentro del curso correspondiente.</p><p><Icon name="users"/> La moderación y los permisos se conectarán al backend.</p></div></Panel></div></>}
-    {section==='activity' && <div className="dashboard-main-grid"><Panel title="Línea de actividad" eyebrow="EVENTOS RECIENTES · DEMO"><div className="activity-list activity-list--large">{activities.concat(activities.slice(0,2)).map((a,i)=><div className="activity-row" key={`${a.title}-${i}`}><span className={`activity-icon tone-${a.tone}`}><Icon name={a.icon} size={17}/></span><div><strong>{a.title}</strong><span>{a.detail}</span></div><time>{a.time}</time></div>)}</div></Panel><Panel title="Centro de notificaciones" eyebrow="ESTADO DEL SISTEMA"><div className="empty-state"><span className="empty-glow"><Icon name="bell" size={30}/></span><h3>Todo al día</h3><p>Las notificaciones en tiempo real aparecerán aquí cuando el backend esté conectado.</p></div></Panel></div>}
-    {section==='admin' && <><OverviewTiles items={[{icon:'users',value:'08',label:'Roles definidos',tone:'blue'},{icon:'shield',value:'01',label:'Institución DEMO',tone:'teal'},{icon:'activity',value:'24/7',label:'Visibilidad prevista',tone:'violet'}]}/><div className="dashboard-main-grid"><Panel title="Roles y acceso" eyebrow="PERMISOS PREVISTOS"><div className="role-list">{['Superadministrador','Administrador institucional','Director / coordinador','Docente / instructor','Estudiante','Analista de datos','ML Engineer','Auditor'].map((r,i)=><div key={r}><span className="role-number">0{i+1}</span><span>{r}</span><span className="status-pill quiet">Vista DEMO</span></div>)}</div></Panel><Panel title="Gobierno de datos" eyebrow="SEGURIDAD"><div className="info-stack"><p><Icon name="shield"/> La autorización real se aplicará en FastAPI.</p><p><Icon name="users"/> Cada usuario verá únicamente los datos permitidos.</p><p><Icon name="activity"/> Cambios sensibles y exportaciones quedarán auditados.</p></div></Panel></div></>}
+    <section className="panel academic-panel">
+      <span className="panel-eyebrow">EVIDENCIAS ACADÉMICAS</span>
+      <h2>Sin evaluaciones de competencias registradas</h2>
+      <p>Las actividades actuales registran calificaciones por curso, pero todavía no están vinculadas a competencias. Cuando se definan esas relaciones y sus criterios de evaluación, aquí se podrá mostrar el dominio calculado con resultados reales.</p>
+      <button className="outline-button" onClick={() => onNavigate('assessments')}>Ver evaluaciones</button>
+    </section>
   </div>;
 }
 
@@ -343,7 +249,6 @@ export default function App() {
     try { return localStorage.getItem('edumaster-theme') === 'light' ? 'light' : 'dark'; }
     catch { return 'dark'; }
   });
-  const [period, setPeriod] = useState('30 días');
   const [globalSearch, setGlobalSearch] = useState('');
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -377,7 +282,7 @@ export default function App() {
     if (window.matchMedia('(max-width: 780px)').matches) setMobileOpen(open => !open);
     else setSidebarCollapsed(collapsed => !collapsed);
   };
-  const visibleNavigation = useMemo(() => navigation.filter(n => !['community', 'admin'].includes(n.id)), []);
+  const visibleNavigation = navigation;
   const searchResults = useMemo(()=>visibleNavigation.filter(n=>n.label.toLowerCase().includes(globalSearch.toLowerCase())),[globalSearch,visibleNavigation]);
   const menuExpanded = window.matchMedia('(max-width: 780px)').matches ? mobileOpen : !sidebarCollapsed;
   const date = new Intl.DateTimeFormat('es-PE',{day:'numeric',month:'long',year:'numeric',timeZone:'America/Lima'}).format(new Date());
@@ -428,7 +333,7 @@ export default function App() {
       <button className="header-icon theme-toggle" onClick={()=>setTheme(current=>current==='dark'?'light':'dark')} aria-label={theme==='dark'?'Activar modo claro':'Activar modo oscuro'} aria-pressed={theme==='light'} title={theme==='dark'?'Cambiar a modo claro':'Cambiar a modo oscuro'}><Icon name={theme==='dark'?'sun':'moon'} size={19}/></button>
       <NotificationCenter state={notificationState} open={notificationOpen} icon={<Icon name="bell" size={19}/>} onToggle={() => { setNotificationOpen(!notificationOpen); setProfileOpen(false); }} onNavigate={navigate}/>
       <div className="popover-anchor"><button className="top-avatar" aria-label="Abrir perfil" aria-expanded={profileOpen} onClick={()=>{setProfileOpen(!profileOpen);setNotificationOpen(false)}}>EM</button>{profileOpen&&<div className="header-popover profile-popover"><strong>{profile.email}</strong><p>Rol: {profile.role}</p><span>Acceso verificado por Supabase y la API.</span><div className="profile-popover-divider"/><button className="logout-button" onClick={()=>void logout()}><Icon name="logout" size={16}/> Cerrar sesión <Icon name="arrow" size={15}/></button></div>}</div></div></header>
-      <main className="content"><div className="page-heading"><div><span className="page-eyebrow"><span/> {page.eyebrow}</span><h1>{page.title}<span className="heading-period">.</span></h1><p>{page.desc}</p></div><div className="heading-actions"><div className="date-pill"><Icon name="calendar" size={16}/>{date}</div></div></div>{section==='dashboard'?<LiveDashboard state={dashboardState} onNavigate={navigate}/>:section==='analytics'?<AnalyticsPage/>:section==='recommendations'||section==='tutor'?<GuidancePage key={section} section={section} profile={profile} onNavigate={navigate}/>:section==='activity'?<><LiveActivity state={dashboardState}/><NotificationActivity state={notificationState}/></>:section==='courses'||section==='paths'||section==='assessments'?<AcademicPage key={section} section={section} profile={profile}/>:section==='certificates'?<CertificatesPage profile={profile}/>:section==='neural'?<NeuralPage/>:<SecondaryPage key={section} section={section} onNavigate={navigate}/>}<footer className="footer"><span>© {new Date().getFullYear()} EduMaster.ai · Aprende · Practica · Destaca</span><span>{section==='neural'?'Benchmark OULAD público · inferencia para alumnos deshabilitada':section==='tutor'?'Tutor académico · Cloudflare para conceptos · datos personales en EduMaster':'Datos académicos desde la API'}</span></footer></main>
+      <main className="content"><div className="page-heading"><div><span className="page-eyebrow"><span/> {page.eyebrow}</span><h1>{page.title}<span className="heading-period">.</span></h1><p>{page.desc}</p></div><div className="heading-actions"><div className="date-pill"><Icon name="calendar" size={16}/>{date}</div></div></div>{section==='dashboard'?<LiveDashboard state={dashboardState} onNavigate={navigate}/>:section==='analytics'?<AnalyticsPage/>:section==='recommendations'||section==='tutor'?<GuidancePage key={section} section={section} profile={profile} onNavigate={navigate}/>:section==='activity'?<><LiveActivity state={dashboardState}/><NotificationActivity state={notificationState}/></>:section==='courses'||section==='paths'||section==='assessments'?<AcademicPage key={section} section={section} profile={profile}/>:section==='certificates'?<CertificatesPage profile={profile}/>:section==='neural'?<NeuralPage/>:<SkillsPage onNavigate={navigate}/>}<footer className="footer"><span>© {new Date().getFullYear()} EduMaster.ai · Aprende · Practica · Destaca</span><span>{section==='neural'?'Benchmark OULAD público · inferencia para alumnos deshabilitada':section==='tutor'?'Tutor académico · Cloudflare para conceptos · datos personales en EduMaster':'Datos académicos desde la API'}</span></footer></main>
     </div>
   </div>;
 }

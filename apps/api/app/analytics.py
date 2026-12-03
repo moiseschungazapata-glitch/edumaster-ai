@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
@@ -50,10 +50,11 @@ def report_data(db: Session, profile: Profile, days: int, course_id: uuid.UUID |
         AcademicEvent.occurred_at < now,
     )
     if profile.role == "student":
-        stmt = stmt.where(AcademicEvent.actor_id == profile.id)
+        # A teacher can record the grade; the learner is then the subject.
+        stmt = stmt.where(or_(AcademicEvent.actor_id == profile.id,
+                              AcademicEvent.subject_id == profile.id))
     elif members is not None:
         # An event whose actor is a teacher may still describe a student's grade.
-        from sqlalchemy import or_
         stmt = stmt.where(or_(AcademicEvent.actor_id.in_(members), AcademicEvent.subject_id.in_(members)))
     events = db.scalars(stmt.order_by(AcademicEvent.id)).all() if visible else []
     records = [{"id": event.id, "kind": event.kind, "actor_id": event.actor_id,
@@ -80,14 +81,24 @@ def report_data(db: Session, profile: Profile, days: int, course_id: uuid.UUID |
     certificates = list(db.scalars(select(Certificate).where(Certificate.enrollment_id.in_(enrollment_ids), Certificate.status == "issued"))) if enrollment_ids else []
     cutoff = now - timedelta(days=days)
     within = lambda value: value is not None and cutoff <= database_stamp(value) < now
-    passed = {(a.enrollment_id, a.activity_id) for a in attempts if a.score >= next((v.passing_score for v in activities if v.id == a.activity_id), 101)}
+    passing_scores = {activity.id: activity.passing_score for activity in activities}
+    required_lessons = {course: set() for course in course_ids}
+    required_activities = {course: set() for course in course_ids}
+    for lesson in lessons:
+        required_lessons[lesson.course_id].add(lesson.id)
+    for activity in activities:
+        required_activities[activity.course_id].add(activity.id)
+    passed = {(attempt.enrollment_id, attempt.activity_id) for attempt in attempts
+              if attempt.score >= passing_scores.get(attempt.activity_id, 101)}
     done = {(p.enrollment_id, p.lesson_id) for p in progress}
-    completed = sum(bool([l for l in lessons if l.course_id == e.course_id] + [a for a in activities if a.course_id == e.course_id]) and
-                    all((e.id, l.id) in done for l in lessons if l.course_id == e.course_id) and
-                    all((e.id, a.id) in passed for a in activities if a.course_id == e.course_id) for e in enrollments)
-    participation = {e.actor_id for e in events if e.actor_id in {entry.student_id for entry in enrollments} and e.kind in
+    completed = sum(bool(required_lessons[e.course_id] or required_activities[e.course_id]) and
+                    all((e.id, lesson_id) in done for lesson_id in required_lessons[e.course_id]) and
+                    all((e.id, activity_id) in passed for activity_id in required_activities[e.course_id])
+                    for e in enrollments)
+    enrolled_students = {entry.student_id for entry in enrollments}
+    participation = {e.actor_id for e in events if e.actor_id in enrolled_students and e.kind in
                      {"enrolled", "lesson_completed", "study_session_completed", "assessment_submitted", "assessment_passed", "assessment_failed"}}
-    indicators = {"enrolled_students": len({e.student_id for e in enrollments}),
+    indicators = {"enrolled_students": len(enrolled_students),
                   "active_students": len(participation),
                   "study_hours": round(sum(s.duration_seconds or 0 for s in sessions if within(s.ended_at)) / 3600, 1),
                   "attempts": sum(within(a.created_at) for a in attempts),

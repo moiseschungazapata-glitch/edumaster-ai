@@ -53,8 +53,9 @@ def test_candidate_features_use_past_only_and_temporal_embargo(tmp_path):
     course = SimpleNamespace(id=course_id, institution_id=org, level="beginner")
     dates = [datetime(2025, month, 1, tzinfo=timezone.utc) for month in (1, 4, 7, 10)]
     dates.append(datetime(2026, 1, 1, tzinfo=timezone.utc))
-    enrollments = [SimpleNamespace(id=uuid.uuid4(), course_id=course_id, student_id=student, created_at=date)
-                   for date in dates]
+    enrollments = [SimpleNamespace(id=uuid.uuid4(), course_id=course_id,
+                                   student_id=student if index == 0 else uuid.uuid4(), created_at=date)
+                   for index, date in enumerate(dates)]
     lesson = SimpleNamespace(id=uuid.uuid4(), course_id=course_id)
     activity = SimpleNamespace(id=uuid.uuid4(), course_id=course_id, passing_score=70, due_at=None)
     events = [SimpleNamespace(institution_id=org, actor_id=student, subject_id=student, course_id=course_id,
@@ -108,6 +109,8 @@ def test_analytics_respects_institution_role_and_export():
         db.add_all([
             AcademicEvent(institution_id=org, actor_id=student, course_id=course, kind="enrolled", occurred_at=timestamp),
             AcademicEvent(institution_id=org, actor_id=student, course_id=course, kind="lesson_completed", occurred_at=timestamp),
+            AcademicEvent(institution_id=org, actor_id=teacher, subject_id=student, course_id=course,
+                          kind="assessment_passed", occurred_at=timestamp),
             AcademicEvent(institution_id=other, actor_id=outsider, course_id=foreign, kind="enrolled", occurred_at=timestamp),
         ])
         db.commit()
@@ -126,7 +129,8 @@ def test_analytics_respects_institution_role_and_export():
             report = client.get("/api/v1/analytics/report").json()
             assert report["totals"]["enrollments"] == 1
             assert report["totals"]["lesson_completions"] == 1
-            assert report["quality"]["accepted"] == 2
+            assert report["totals"]["assessment_passes"] == 1
+            assert report["quality"]["accepted"] == 3
             assert report["rows"][0]["active_actors"] == 1
             assert report["indicators"]["enrolled_students"] == 1
             assert client.get(f"/api/v1/analytics/report?cohort_id={group_id}").json()["indicators"]["enrolled_students"] == 1
@@ -150,7 +154,7 @@ def test_analytics_respects_institution_role_and_export():
             assert client.get(f"/api/v1/analytics/report?cohort_id={group_id}").status_code == 404
             assert client.get(f"/api/v1/analytics/export.pdf?cohort_id={group_id}").status_code == 404
             assert client.get(f"/api/v1/analytics/export.csv?course_id={course}").status_code == 404
-            assert client.get("/api/v1/analytics/report").json()["totals"]["enrollments"] == 1
+            assert client.get("/api/v1/analytics/report").json()["totals"]["enrollments"] == 0
             current["id"] = analyst
             assert client.get("/api/v1/analytics/report").json()["totals"]["enrollments"] == 1
             current["id"] = teacher

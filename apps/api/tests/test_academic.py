@@ -50,9 +50,9 @@ def test_course_enrollment_assessment_and_tenant_boundaries():
             assert client.post(f"/api/v1/courses/{course_id}/publish").status_code == 200
             assert client.post(f"/api/v1/paths/{path_id}/publish").status_code == 200
             assert client.post(f"/api/v1/paths/{path_id}/assign", json={"student_id": str(outsider)}).status_code == 404
-            assert client.post(f"/api/v1/paths/{path_id}/assign", json={"student_id": str(student)}).status_code == 404
-            current["id"] = admin
             assert client.post(f"/api/v1/paths/{path_id}/assign", json={"student_id": str(student)}).status_code == 201
+            current["id"] = admin
+            assert client.post(f"/api/v1/paths/{path_id}/assign", json={"student_id": str(cohort_student)}).status_code == 201
             assert client.post(f"/api/v1/paths/{path_id}/assign", json={"student_id": str(student)}).status_code == 409
             assert client.post(f"/api/v1/courses/{course_id}/enroll-cohort", json={"cohort_id": cohort_id}).json()["enrolled"] == 1
             assert client.post(f"/api/v1/courses/{course_id}/enroll-cohort", json={"cohort_id": cohort_id}).json()["already_enrolled"] == 1

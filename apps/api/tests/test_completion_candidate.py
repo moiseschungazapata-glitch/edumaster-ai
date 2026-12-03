@@ -50,7 +50,7 @@ def test_candidate_contract_and_train_only_preprocessing(tmp_path):
     assert manifest["status"] == "candidate_not_approved"
     assert len(arrays["test"]) == 20
     assert preprocessing["medians"]["completion_ratio"] == 0.2
-    assert arrays["validation"][0][len(preprocessing["medians"])] == 1.0
+    assert arrays["validation"][0][preprocessing["columns"].index("completion_ratio_missing")] == 1.0
     file = tmp_path / "enrollment_features.csv"
     file.write_bytes(file.read_bytes().replace(b"beginner", b"advanced", 1))
     with pytest.raises(ValueError, match="checksum"):
